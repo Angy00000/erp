@@ -17,7 +17,7 @@ async function log(admin, action, companyId, data) {
   await q('INSERT INTO platform_logs (admin_name,action,company_id,data) VALUES ($1,$2,$3,$4)', [admin?.name || null, action, companyId || null, data ? JSON.stringify(data) : null]).catch(() => {});
 }
 
-const COMPANY_SELECT = `SELECT c.id, c.name, c.sector, c.phone, c.email, c.address, c.contact_name, c.status, c.sub_end, c.price, c.periodicity, c.admin_notes, c.created_at,
+const COMPANY_SELECT = `SELECT c.id, c.name, c.sector, (COALESCE(c.admin_notes,'') LIKE 'DEMO%') AS is_demo, c.phone, c.email, c.address, c.contact_name, c.status, c.sub_end, c.price, c.periodicity, c.admin_notes, c.created_at,
   (c.sub_end - current_date) AS days_left,
   (SELECT email FROM users u WHERE u.company_id=c.id AND u.role='admin' ORDER BY u.id LIMIT 1) AS admin_email,
   (SELECT name FROM users u WHERE u.company_id=c.id AND u.role='admin' ORDER BY u.id LIMIT 1) AS admin_name,
@@ -62,7 +62,9 @@ export default async function consoleApi(req, res) {
       case 'me': return res.json({ admin });
 
       case 'overview': {
-        const companies = await q(`${COMPANY_SELECT} ORDER BY c.created_at DESC`);
+        const all = await q(`${COMPANY_SELECT} ORDER BY c.created_at DESC`);
+        const companies = all.filter((c) => !c.is_demo);
+        const demo = all.find((c) => c.is_demo) || null;
         const k = {
           total: companies.length,
           active: companies.filter((c) => c.status === 'actif').length,
@@ -73,6 +75,7 @@ export default async function consoleApi(req, res) {
           paid_month: n((await one("SELECT COALESCE(SUM(amount),0) s FROM subscription_payments WHERE date >= date_trunc('month', current_date)")).s),
           paid_total: n((await one('SELECT COALESCE(SUM(amount),0) s FROM subscription_payments')).s),
           requests: n((await one("SELECT COUNT(*) c FROM support_requests WHERE status IN ('nouvelle','en_cours')")).c),
+          prospects: n((await one("SELECT COUNT(*) c FROM demo_requests WHERE status='nouveau'")).c),
           logins_7d: n((await one("SELECT COUNT(*) c FROM users WHERE last_login > now() - interval '7 days'")).c),
         };
         const alerts = [];
@@ -85,7 +88,7 @@ export default async function consoleApi(req, res) {
         const revenue = await q(`SELECT to_char(g, 'YYYY-MM') AS month, COALESCE(SUM(s.amount),0) AS total FROM generate_series(date_trunc('month', current_date) - interval '11 months', date_trunc('month', current_date), '1 month') g
           LEFT JOIN subscription_payments s ON date_trunc('month', s.date) = g GROUP BY g ORDER BY g`);
         const recent = await q('SELECT l.*, c.name AS company FROM platform_logs l LEFT JOIN companies c ON c.id=l.company_id ORDER BY l.created_at DESC LIMIT 12');
-        return res.json({ k, alerts, companies, revenue, recent });
+        return res.json({ k, alerts, companies, revenue, recent, demo: demo && { id: demo.id, name: demo.name } });
       }
 
       case 'companies': return res.json(await q(`${COMPANY_SELECT} ORDER BY c.name`));
@@ -179,6 +182,18 @@ export default async function consoleApi(req, res) {
         return res.json({ ok: true });
       }
 
+      case 'counters': return res.json({
+        requests: n((await one("SELECT COUNT(*) c FROM support_requests WHERE status IN ('nouvelle','en_cours')")).c),
+        prospects: n((await one("SELECT COUNT(*) c FROM demo_requests WHERE status='nouveau'")).c),
+      });
+      case 'prospects': return res.json(await q(`SELECT * FROM demo_requests
+        ORDER BY CASE status WHEN 'nouveau' THEN 0 WHEN 'contacte' THEN 1 WHEN 'demo_prevue' THEN 2 ELSE 3 END, created_at DESC LIMIT 300`));
+      case 'prospect_update': {
+        const st = ['nouveau', 'contacte', 'demo_prevue', 'gagne', 'perdu'].includes(b.status) ? b.status : null;
+        await q('UPDATE demo_requests SET status=COALESCE($2,status), note=$3, updated_at=now() WHERE id=$1', [id, st, b.note == null ? null : String(b.note).slice(0, 2000)]);
+        await log(admin, 'demande de démo suivie', null, { id, status: st });
+        return res.json({ ok: true });
+      }
       case 'announcements': return res.json(await q('SELECT * FROM announcements ORDER BY created_at DESC'));
       case 'announcement_save': {
         if (!b.title) fail('Titre requis');

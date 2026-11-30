@@ -61,18 +61,28 @@ function Login({ onOk }) {
   );
 }
 
-const NAV = [['vue', 'Vue d\'ensemble', 'trend'], ['entreprises', 'Entreprises', 'factory'], ['abonnements', 'Abonnements', 'coins'], ['demandes', 'Demandes d\'aide', 'help'], ['annonces', 'Annonces', 'megaphone'], ['equipe', 'Équipe', 'users'], ['reglages', 'Réglages', 'gear'], ['journal', 'Journal', 'clock'], ['compte', 'Mon compte', 'key']];
+// Navigation regroupée comme la console Easy School
+const NAV_GROUPS = [
+  [null, [['vue', 'Vue d\'ensemble', 'trend']]],
+  ['Clients', [['entreprises', 'Entreprises', 'factory'], ['abonnements', 'Abonnements et paiements', 'coins'], ['demandes', 'Problèmes et suggestions', 'help', 'requests'], ['prospects', 'Demandes de démo', 'megaphone', 'prospects']]],
+  ['Communication', [['annonces', 'Annonces', 'megaphone'], ['reglages', 'Réglages', 'gear']]],
+  ['Administration', [['equipe', 'Équipe', 'users'], ['journal', 'Journal', 'clock'], ['compte', 'Mon compte', 'key']]],
+];
+const NAV = NAV_GROUPS.flatMap(([, items]) => items);
 
 function ConsoleApp({ admin, onLogout }) {
   const [tab, setTab] = useState('vue');
   const [focus, setFocus] = useState(null);
   const [open, setOpen] = useState(false);
+  const [cnt, setCnt] = useState({});
+  useEffect(() => { const f = () => call('counters').then(setCnt).catch(() => {}); f(); const t = setInterval(f, 60000); return () => clearInterval(t); }, [tab]);
   const go = (t, id) => { setTab(t); setFocus(id || null); setOpen(false); };
   return (
     <div className="shell">
       <aside className={'side' + (open ? ' open' : '')}>
         <div className="side-head"><div className="logo"><img src="/img/logo.webp" alt="ERP" height={28} /></div><div className="company">Console Angy Company</div></div>
-        <nav className="nav">{NAV.map(([k, l, ic]) => <a key={k} href="#" className={tab === k ? 'on' : ''} onClick={(e) => { e.preventDefault(); go(k); }}><span className="ic"><Ic n={ic} s={16} /></span>{l}</a>)}</nav>
+        <nav className="nav">{NAV_GROUPS.map(([g, items]) => <div key={g || 'top'}>{g && <div className="nav-group">{g}</div>}
+          {items.map(([k, l, ic, c]) => <a key={k} href="#" className={tab === k ? 'on' : ''} onClick={(e) => { e.preventDefault(); go(k); }}><span className="ic"><Ic n={ic} s={16} /></span>{l}{c && cnt[c] > 0 && <span className="nav-count">{cnt[c]}</span>}</a>)}</div>)}</nav>
         <div className="side-foot"><div className="side-user"><span className="avatar">{(admin?.name || 'A')[0]}</span><div className="who"><b>{admin?.name}</b><span>Équipe Angy Company</span></div><button className="side-ic" onClick={onLogout} title="Se déconnecter"><Ic n="logout" s={16} /></button></div></div>
       </aside>
       <div className="main">
@@ -84,6 +94,7 @@ function ConsoleApp({ admin, onLogout }) {
           {tab === 'entreprises' && <Companies focus={focus} />}
           {tab === 'abonnements' && <Payments go={go} />}
           {tab === 'demandes' && <Requests />}
+          {tab === 'prospects' && <Prospects />}
           {tab === 'annonces' && <Annonces />}
           {tab === 'equipe' && <Team admin={admin} />}
           {tab === 'reglages' && <Settings admin={admin} />}
@@ -114,10 +125,13 @@ function Vue({ go }) {
     ['factory', 'blue', 'Entreprises', `${k.active} actives / ${k.total}`, `${k.trial} en essai · ${k.suspended} suspendue(s)`, 'entreprises'],
     ['coins', 'green', 'Revenu mensuel prévu', money(k.mrr), 'abonnements actifs ramenés au mois', 'abonnements'],
     ['wallet', 'orange', 'Encaissé ce mois', money(k.paid_month), `${money(k.paid_total)} au total`, 'abonnements'],
-    ['help', k.requests ? 'red' : 'slate', 'Demandes à traiter', k.requests, `${k.users} utilisateurs · ${k.logins_7d} actifs en 7 j`, 'demandes'],
+    ['help', k.requests ? 'red' : 'slate', 'Problèmes à traiter', k.requests, `${k.users} utilisateurs · ${k.logins_7d} actifs en 7 j`, 'demandes'],
+    ['megaphone', k.prospects ? 'orange' : 'slate', 'Nouvelles demandes de démo', k.prospects, 'prospects à rappeler', 'prospects'],
   ];
+  const openDemo = () => call('impersonate', { id: d.demo.id }).then(() => window.open('/app', '_blank')).catch((e) => toast(e.message, 'error'));
   return (
     <div className="dash">
+      {d.demo && <div className="demo-bar"><span><b>Entreprise de démonstration</b> — {d.demo.name}. Montrez l'ERP à un prospect sans toucher aux vrais clients.</span><button className="btn sm primary" onClick={openDemo}><Ic n="eye" s={14} /> Ouvrir la démo</button></div>}
       <div className="kpis">{kpis.map(([ic, tone, l, v, s, to]) => <button key={l} className={'kpi t-' + tone} onClick={() => go(to)}><span className="kpi-ic"><Ic n={ic} /></span><span className="kpi-k">{l}</span><span className="kpi-v">{v}</span><span className="kpi-s">{s}</span></button>)}</div>
       <div className="dgrid">
         <div className="panel">
@@ -172,7 +186,7 @@ function Companies({ focus }) {
         <thead><tr><th>Entreprise</th><th>Administrateur</th><th>Statut</th><th>Fin d'abonnement</th><th className="r">Tarif</th><th>Activité</th><th /></tr></thead>
         <tbody>{rows.map((c) => (
           <tr key={c.id}>
-            <td><b>{c.name}</b><br /><span className="muted small">{c.sector || '—'}{c.phone ? ` · ${c.phone}` : ''}</span></td>
+            <td><b>{c.name}</b>{c.is_demo && <span className="badge blue" style={{ marginLeft: 6 }}>Démo</span>}<br /><span className="muted small">{c.sector || '—'}{c.phone ? ` · ${c.phone}` : ''}</span></td>
             <td>{c.admin_name}<br /><span className="muted small">{c.admin_email}</span></td>
             <td><span className={'badge ' + STATUS[c.status]?.[1]}>{STATUS[c.status]?.[0] || c.status}</span></td>
             <td>{c.sub_end ? <>{date(c.sub_end)}<br /><span className={'small ' + (c.days_left < 0 ? 'neg strong' : c.days_left <= 7 ? 'neg' : 'muted')}>{c.days_left < 0 ? `expiré depuis ${-c.days_left} j` : `${c.days_left} j restants`}</span></> : <span className="muted">Sans limite</span>}</td>
@@ -309,6 +323,40 @@ function Payments({ go }) {
           <td className="actions"><a className="btn sm" href={'/recu-abonnement/' + p.id} target="_blank" rel="noreferrer"><Ic n="print" s={14} /> Reçu</a><button className="btn sm danger" title="Supprimer" onClick={() => del(p)}>✕</button></td></tr>)}</tbody>
         {rows.length > 0 && <tfoot><tr><td>Total</td><td /><td /><td /><td /><td /><td className="r">{money(total)}</td><td /></tr></tfoot>}
       </table>{!rows.length && <div className="empty">Aucun paiement enregistré. Ouvrez une entreprise → « Paiement / prolongation ».</div>}</div></div>
+    </>
+  );
+}
+
+const PSTATUS = { nouveau: ['Nouveau', 'orange'], contacte: ['Contacté', 'blue'], demo_prevue: ['Démo prévue', 'purple'], gagne: ['Client gagné', 'green'], perdu: ['Sans suite', 'gray'] };
+function Prospects() {
+  const { data, err, reload } = useCall('prospects');
+  const [notes, setNotes] = useState({});
+  const [st, setSt] = useState('');
+  if (err) return <div className="err">{err}</div>;
+  if (!data) return <div className="spinner">Chargement…</div>;
+  const save = (p, patch) => call('prospect_update', { id: p.id, status: p.status, note: notes[p.id] ?? p.note ?? '', ...patch })
+    .then(() => { toast('Enregistré'); reload(); }).catch((e) => toast(e.message, 'error'));
+  const rows = data.filter((p) => !st || p.status === st);
+  return (
+    <>
+      <p className="muted" style={{ marginTop: 0 }}>Les entreprises qui remplissent le formulaire « Demander une démonstration » de la <a href="/presentation#demo" target="_blank" rel="noreferrer">page de présentation</a> arrivent ici. Appelez-les, notez où vous en êtes, puis ouvrez l'entreprise de démonstration pour leur montrer l'ERP.</p>
+      <div className="toolbar"><select className="input sm" value={st} onChange={(e) => setSt(e.target.value)}><option value="">Toutes ({data.length})</option>{Object.entries(PSTATUS).map(([k, [l]]) => <option key={k} value={k}>{l} ({data.filter((p) => p.status === k).length})</option>)}</select></div>
+      {!rows.length && <div className="empty">Aucune demande de démo pour le moment.</div>}
+      <div className="pgrid">{rows.map((p) => (
+        <div key={p.id} className="card pcard">
+          <div className="pc-h"><b>{p.company}</b><span className={'badge ' + PSTATUS[p.status]?.[1]}>{PSTATUS[p.status]?.[0] || p.status}</span></div>
+          <div className="small muted">{[p.contact, p.city, p.sector, p.size && `${p.size} pers.`].filter(Boolean).join(' · ')}</div>
+          <div className="small">{p.phone}{p.email ? ` · ${p.email}` : ''}</div>
+          {p.message && <div className="pc-msg">« {p.message} »</div>}
+          <div className="small muted">Reçue le {datetime(p.created_at)}</div>
+          <select className="input sm" value={p.status} onChange={(e) => save(p, { status: e.target.value })}>{Object.entries(PSTATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
+          <textarea className="input" rows={2} placeholder="Note interne (rappel, prix proposé…)" value={notes[p.id] ?? p.note ?? ''} onChange={(e) => setNotes({ ...notes, [p.id]: e.target.value })} />
+          <div className="pc-a">
+            <button className="btn sm" onClick={() => save(p, {})}>Enregistrer la note</button>
+            <a className="btn sm" href={`tel:${p.phone}`}>Appeler</a>
+            <a className="btn sm" href={waLink(p.phone, `Bonjour ${p.contact || ''}, ici Angy Company. Merci pour votre demande de démonstration de l'ERP pour ${p.company}. Quand êtes-vous disponible ?`)} target="_blank" rel="noreferrer"><Ic n="whatsapp" s={14} /> WhatsApp</a>
+          </div>
+        </div>))}</div>
     </>
   );
 }

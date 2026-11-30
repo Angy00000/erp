@@ -51,7 +51,7 @@ export default function Presentation() {
           <p>ERP rassemble votre stock, vos productions, vos ventes, votre caisse et votre qualité dans un seul logiciel simple, en français, pensé pour les entreprises d'ici — Wave, Orange Money, vendeurs, commandes, WhatsApp.</p>
           <div className="lp-cta">
             <a className="lp-btn lg" href="/?signup=1&demo=1">Essayer gratuitement</a>
-            {wa ? <a className="lp-btn ghost lg" href={wa} target="_blank" rel="noreferrer">Demander une démo</a> : <a className="lp-btn ghost lg" href="#contact">Nous contacter</a>}
+            <a className="lp-btn ghost lg" href="#demo">Demander une démo</a>
           </div>
           <p className="pr-note">Essai gratuit{ct.essai_jours ? ` de ${ct.essai_jours} jours` : ''}, avec des données d'exemple pour tout découvrir. Sans engagement.</p>
         </div>
@@ -88,6 +88,8 @@ export default function Presentation() {
         <div className="pr-steps">{STEPS.map(([n, t, d]) => <div key={n} className="pr-step"><b>{n}</b><h3>{t}</h3><p>{d}</p></div>)}</div>
       </section>
 
+      <DemoForm />
+
       <section className="pr-sec pr-final" id="contact">
         <h2>Prêt à essayer ?</h2>
         <p className="pr-lead">Créez votre espace en 2 minutes ou contactez l'équipe Angy Company pour une démonstration et un tarif adapté à votre entreprise.</p>
@@ -99,5 +101,41 @@ export default function Presentation() {
       </section>
       <footer className="pr-foot">© Angy Company — ERP · {ct.adresse || 'Dakar, Sénégal'}</footer>
     </div>
+  );
+}
+
+// Formulaire « Demander une démonstration » : la demande arrive dans la console Angy Company (Demandes de démo).
+function DemoForm() {
+  const [f, setF] = useState({ company: '', contact: '', phone: '', email: '', city: '', sector: '', size: '', message: '', site: '' });
+  const [st, setSt] = useState(null);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const send = async (e) => {
+    e.preventDefault(); setSt({ busy: true });
+    try {
+      const r = await fetch('/api/demo-request', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Erreur');
+      setSt({ ok: true });
+    } catch (err) { setSt({ error: err.message }); }
+  };
+  return (
+    <section className="pr-sec" id="demo">
+      <h2>Demander une démonstration</h2>
+      <p className="pr-lead">Laissez vos coordonnées : l'équipe Angy Company vous rappelle pour vous montrer l'ERP sur un exemple proche de votre activité.</p>
+      {st?.ok ? <div className="pr-demo-ok">Merci ! Votre demande est bien reçue. Nous vous appelons très vite.</div> : (
+        <form className="pr-demo" onSubmit={send}>
+          <input className="input" required placeholder="Nom de l'entreprise *" value={f.company} onChange={set('company')} maxLength={120} />
+          <input className="input" placeholder="Votre nom" value={f.contact} onChange={set('contact')} maxLength={120} />
+          <input className="input" required type="tel" placeholder="Téléphone / WhatsApp *" value={f.phone} onChange={set('phone')} maxLength={40} />
+          <input className="input" type="email" placeholder="Email" value={f.email} onChange={set('email')} maxLength={120} />
+          <input className="input" placeholder="Ville" value={f.city} onChange={set('city')} maxLength={80} />
+          <select className="input" value={f.sector} onChange={set('sector')}><option value="">Activité…</option>{FOR.map((x) => <option key={x}>{x}</option>)}<option>Autre</option></select>
+          <select className="input" value={f.size} onChange={set('size')}><option value="">Taille de l'équipe…</option>{['1-5', '6-20', '21-50', '50+'].map((x) => <option key={x}>{x}</option>)}</select>
+          <input className="pr-hp" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.site} onChange={set('site')} />
+          <textarea className="input pr-full" rows={3} placeholder="Ce que vous voulez améliorer (stock, production, ventes…)" value={f.message} onChange={set('message')} maxLength={1000} />
+          {st?.error && <div className="err pr-full">{st.error}</div>}
+          <button className="lp-btn lg pr-full" disabled={st?.busy}>{st?.busy ? 'Envoi…' : 'Envoyer ma demande'}</button>
+        </form>)}
+    </section>
   );
 }
