@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { op, api, datetime } from '../../lib/client';
 import { ROLES, ASSIGNABLE } from '../../lib/perms';
 import { Tabs, Form, run, toast, useData, confirmDo } from '../ui';
+import { LEGAL_FORMS } from '../../lib/formalisation';
 import CrudTable from '../CrudTable';
 
 export default function Admin({ company, onCompany }) {
@@ -55,7 +56,10 @@ function Company({ company, onCompany }) {
         { k: 'name', l: 'Raison sociale', req: true }, { k: 'sector', l: 'Secteur d\'activité' },
         { k: 'slogan', l: 'Slogan (sous le nom sur les documents)', full: true },
         { k: 'phone', l: 'Téléphone(s)' }, { k: 'email', l: 'Email' }, { k: 'address', l: 'Adresse' }, { k: 'city', l: 'Ville', ph: 'Dakar' },
-        { k: 'ninea', l: 'NINEA' }, { k: 'rccm', l: 'RCCM' }, { k: 'currency', l: 'Devise' }, { k: 'tax_rate', l: 'Taux de TVA par défaut (%)', t: 'number' },
+        { k: 'legal_form', l: 'Forme juridique', t: 'select', opts: LEGAL_FORMS },
+        { k: 'ninea', l: 'NINEA' }, { k: 'rccm', l: 'RCCM' },
+        { k: 'ipres_number', l: 'N° employeur IPRES' }, { k: 'css_number', l: 'N° employeur CSS' },
+        { k: 'currency', l: 'Devise' }, { k: 'tax_rate', l: 'Taux de TVA par défaut (%)', t: 'number' },
         { k: 'invoice_footer', l: 'Pied de page des factures (conditions, coordonnées bancaires…)', t: 'textarea', full: true },
       ]} />
       <div className="space" />
@@ -100,6 +104,7 @@ const MOD_HELP = {
   qualite: 'Contrôles, HACCP, non-conformités',
   rh: 'Employés, présences, paie',
   rapports: 'Chiffres et bilans',
+  formalisation: 'Démarches NINEA / RCCM, charges sociales IPRES / CSS, membres du GIE, bilan pour la banque',
   gardien: 'Alertes de surveillance',
   argent: "Soldes des comptes, chiffre d'affaires, bénéfices, coûts, valeur du stock. Sans cette case : ne voit que ses propres ventes",
 };

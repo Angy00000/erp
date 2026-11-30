@@ -24,6 +24,7 @@ function Employees() {
         { k: 'code', l: 'Matricule' }, { k: 'name', l: 'Nom', fmt: (r) => <><span className="strong">{r.name}</span>{!r.active && <span className="muted small"> (inactif)</span>}</>, csv: (r) => r.name },
         { k: 'position', l: 'Poste' }, { k: 'department', l: 'Service' }, { k: 'phone', l: 'Téléphone' }, { k: 'contract_type', l: 'Contrat' },
         { k: 'hire_date', l: 'Embauche', t: 'date' }, { k: 'base_salary', l: 'Salaire de base', t: 'money' },
+        { k: 'declared', l: 'IPRES / CSS', fmt: (r) => r.declared ? <span className="badge green">Déclaré{r.is_cadre ? ' · cadre' : ''}</span> : <span className="badge gray">Non déclaré</span>, csv: (r) => (r.declared ? 'oui' : 'non') },
       ]}
       sums={['base_salary']} defaults={{ contract_type: 'CDI', active: true }}
       fields={[
@@ -32,6 +33,9 @@ function Employees() {
         { k: 'phone', l: 'Téléphone' }, { k: 'hire_date', l: 'Date d\'embauche', t: 'date' },
         { k: 'contract_type', l: 'Type de contrat', t: 'select', opts: ['CDI', 'CDD', 'Stage', 'Journalier', 'Prestataire'].map((x) => [x, x]) },
         { k: 'base_salary', l: 'Salaire de base mensuel', t: 'number' }, { k: 'address', l: 'Adresse', full: true },
+        { k: 'declared', l: 'Déclaré à l’IPRES et à la CSS (les cotisations sont calculées sur la paie)', t: 'bool', full: true },
+        { k: 'is_cadre', l: 'Cadre (cotise aussi au régime complémentaire cadres de l’IPRES)', t: 'bool', full: true, show: (d) => d.declared },
+        { k: 'ipres_number', l: 'N° IPRES de l’employé', show: (d) => d.declared }, { k: 'css_number', l: 'N° CSS de l’employé', show: (d) => d.declared },
         { k: 'notes', l: 'Notes (formations, visites médicales…)', t: 'textarea', full: true }, { k: 'active', l: 'Actif', t: 'bool' },
       ]}
     />
@@ -101,16 +105,24 @@ function Payroll() {
         <input type="month" className="input sm" value={period} onChange={(e) => setPeriod(e.target.value)} />
       </div>
       <CrudTable key={period} entity="payrolls" title="Bulletin de paie" params={{ period }} csvName={'paie-' + period} canCreate={false}
-        toolbar={(reload) => <button className="btn primary" onClick={() => run(() => op('payroll_generate', { period }), null).then((r) => { toast(`${r.created} bulletin(s) généré(s)`); reload(); })}>Générer les bulletins du mois</button>}
+        toolbar={(reload) => <>
+          <button className="btn primary" onClick={() => run(() => op('payroll_generate', { period }), null).then((r) => { toast(`${r.created} bulletin(s) généré(s)`); reload(); })}>Générer les bulletins du mois</button>
+          <button className="btn" onClick={() => run(() => op('payroll_social_recalc', { period }), null).then((r) => { toast(`Cotisations recalculées (${r.updated} bulletin(s))`); reload(); })}>Recalculer les cotisations IPRES / CSS</button>
+        </>}
+        onSaved={() => op('payroll_social_recalc', { period }).catch(() => {})}
         columns={[
           { k: 'employee_name', l: 'Employé', fmt: (r) => <span className="strong">{r.employee_name}</span>, csv: (r) => r.employee_name }, { k: 'position', l: 'Poste' },
           { k: 'base', l: 'Base', t: 'money' }, { k: 'bonus', l: 'Primes', t: 'money' }, { k: 'deductions', l: 'Retenues', t: 'money' }, { k: 'advance', l: 'Avances', t: 'money' },
+          { k: 'social_employee', l: 'IPRES salarié', t: 'money' }, { k: 'social_employer', l: 'Charges patronales', t: 'money' },
           { k: 'net', l: 'Net à payer', t: 'money' }, { k: 'status', l: 'Statut', t: 'badge', map: 'payroll_status' },
         ]}
-        sums={['base', 'bonus', 'deductions', 'advance', 'net']}
+        sums={['base', 'bonus', 'deductions', 'advance', 'social_employee', 'social_employer', 'net']}
         canEdit={(r) => r.status !== 'paye'} canDelete={(r) => r.status !== 'paye'}
         fields={[{ k: 'base', l: 'Salaire de base', t: 'number' }, { k: 'bonus', l: 'Primes / heures sup.', t: 'number' }, { k: 'deductions', l: 'Retenues (absences, cotisations…)', t: 'number' }, { k: 'advance', l: 'Avances déjà versées', t: 'number' }]}
-        rowActions={(r, reload) => r.status !== 'paye' && <button className="btn sm accent" onClick={() => setPay({ row: r, reload })}>Payer</button>}
+        rowActions={(r, reload) => <>
+          <button className="btn sm ghost" onClick={() => window.open(`/print/payrolls/${r.id}`, '_blank')}>Bulletin</button>
+          {r.status !== 'paye' && <button className="btn sm accent" onClick={() => setPay({ row: r, reload })}>Payer</button>}
+        </>}
         empty="Aucun bulletin pour cette période : cliquez sur « Générer les bulletins du mois »."
       />
       {pay && <ActionModal title={`Payer ${pay.row.employee_name} — ${money(pay.row.net)}`} initial={{ date: today() }}

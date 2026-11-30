@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { api, crud, money, num, date, setCurrency, LABELS } from '../../../lib/client';
 import { waLink } from '../../../components/Chrome';
+import { legalLabel } from '../../../lib/formalisation';
 
 const S = {
   page: { maxWidth: 820, margin: '0 auto', padding: '36px 40px', background: '#fff', minHeight: '100vh', fontSize: 13 },
@@ -47,6 +48,7 @@ export default function PrintDoc() {
           {c.sector && <div>{c.sector}</div>}{c.address && <div>{c.address}</div>}
           {(c.phone || c.email) && <div>{[c.phone, c.email].filter(Boolean).join(' · ')}</div>}
           {(c.ninea || c.rccm) && <div>{c.ninea && 'NINEA ' + c.ninea} {c.rccm && ' · RCCM ' + c.rccm}</div>}
+          {c.legal_form && c.legal_form !== 'informel' && <div>{legalLabel(c.legal_form)}</div>}
         </div>
         </div>
       </div>
@@ -58,6 +60,51 @@ export default function PrintDoc() {
     </div>
   );
   const Tools = () => <div className="no-print" style={{ textAlign: 'right', marginBottom: 16 }}><button className="btn primary" onClick={() => window.print()}>Imprimer / enregistrer en PDF</button></div>;
+
+  if (kind === 'payrolls') {
+    const sd = d.social_detail || {};
+    const gross = Number(d.base) + Number(d.bonus);
+    const R = (l, v, o = {}) => <tr><td style={S.td}>{l}</td><td style={{ ...S.td, ...S.r, fontWeight: o.b ? 800 : 400 }}>{v == null ? '' : money(v)}</td></tr>;
+    return (
+      <div style={S.page}>
+        <Tools />
+        <Header title="Bulletin de paie" right={<div style={{ marginTop: 6 }}>Période : {d.period}{d.paid_at && <><br />Payé le {date(d.paid_at)}</>}</div>} />
+        <div style={{ display: 'flex', gap: 16, marginBottom: 20, flexWrap: 'wrap' }}>
+          <div style={S.box}><div style={{ fontSize: 11, color: '#85918a', fontWeight: 700 }}>EMPLOYEUR</div>
+            <div style={{ fontWeight: 800 }}>{c.name}</div>
+            {c.ipres_number && <div>N° IPRES : {c.ipres_number}</div>}{c.css_number && <div>N° CSS : {c.css_number}</div>}</div>
+          <div style={S.box}><div style={{ fontSize: 11, color: '#85918a', fontWeight: 700 }}>SALARIÉ</div>
+            <div style={{ fontWeight: 800, fontSize: 15 }}>{d.employee_name}</div>
+            {d.position && <div>{d.position}</div>}{d.employee_code && <div>Matricule : {d.employee_code}</div>}
+            {d.contract_type && <div>Contrat : {d.contract_type}{d.hire_date ? ` · depuis le ${date(d.hire_date)}` : ''}</div>}
+            {d.ipres_number && <div>N° IPRES : {d.ipres_number}</div>}{d.css_number && <div>N° CSS : {d.css_number}</div>}</div>
+        </div>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr><th style={S.th}>Élément</th><th style={{ ...S.th, ...S.r }}>Montant</th></tr></thead>
+          <tbody>
+            {R('Salaire de base', d.base)}
+            {Number(d.bonus) > 0 && R('Primes / heures supplémentaires', d.bonus)}
+            {R('Salaire brut', gross, { b: true })}
+            {Number(d.social_employee) > 0 && R('Retenue IPRES (part salarié)', -d.social_employee)}
+            {Number(d.deductions) > 0 && R('Autres retenues', -d.deductions)}
+            {Number(d.advance) > 0 && R('Avances déjà versées', -d.advance)}
+            {R('NET À PAYER', d.net, { b: true })}
+          </tbody>
+        </table>
+        {Number(d.social_employer) > 0 && <>
+          <div style={{ marginTop: 22, fontWeight: 800 }}>Charges payées par l'employeur (pour information)</div>
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 6 }}><tbody>
+            {R('IPRES (part employeur)', sd.ipres_employer)}
+            {R('CSS (prestations familiales et accidents du travail)', sd.css_employer)}
+            {R('Coût total pour l’employeur', gross + Number(d.social_employer), { b: true })}
+          </tbody></table>
+        </>}
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 48 }}>
+          <div>Signature de l'employeur</div><div>Signature du salarié</div>
+        </div>
+      </div>
+    );
+  }
 
   if (kind === 'sales_docs') {
     const cust = data.customer;

@@ -73,6 +73,7 @@ export default function Dashboard({ go, user, company, can }) {
     <div className="dash">
       <Hero d={d} cashTotal={cashTotal} user={user} company={company} go={go} can={can} />
       {d.setup && <Setup s={d.setup} go={go} />}
+      {d.formalisation && d.formalisation.pct < 100 && <Formal f={d.formalisation} go={go} />}
 
       {S && d.money === false && (<>
         <SecTitle t="Ventes" s="Nombre de ventes (ventes annulées non comptées)" />
@@ -425,6 +426,20 @@ function Hero({ d, cashTotal, user, company, go, can }) {
     </div>
     {daily && <DailySummary onClose={() => setDaily(false)} />}
     </>
+  );
+}
+
+function Formal({ f, go }) {
+  return (
+    <div className="setup">
+      <div className="setup-h">
+        <div><b>Formalisation</b><span>{f.done}/{f.total} démarches · {f.pct} %</span></div>
+        <div className="track"><div className="fill" style={{ width: `${f.pct}%` }} /></div>
+      </div>
+      <div className="setup-steps">
+        <button className="step" onClick={() => go('formalisation')}><span className="step-c">→</span>Voir mes démarches (NINEA, RCCM, IPRES, CSS…)</button>
+      </div>
+    </div>
   );
 }
 

@@ -15,10 +15,11 @@ import Admin from '../../components/modules/Admin';
 import Aide from '../../components/modules/Aide';
 import Imprimes from '../../components/modules/Imprimes';
 import Gardien from '../../components/modules/Gardien';
+import Formalisation from '../../components/modules/Formalisation';
 import { SearchPalette, Bell, Announcements, PasswordModal, useTheme, waLink, InstallApp, UpdateBanner, WhatsNew, GuardBell } from '../../components/Chrome';
 import { CHANGELOG } from '../../lib/changelog';
 
-const VIEWS = { dashboard: Dashboard, ventes: Ventes, caisse: Caisse, stock: Stock, achats: Achats, production: Production, qualite: Qualite, rh: RH, rapports: Rapports, admin: Admin, aide: Aide, imprimes: Imprimes, gardien: Gardien };
+const VIEWS = { dashboard: Dashboard, ventes: Ventes, caisse: Caisse, stock: Stock, achats: Achats, production: Production, qualite: Qualite, rh: RH, rapports: Rapports, admin: Admin, aide: Aide, imprimes: Imprimes, gardien: Gardien, formalisation: Formalisation };
 const SUBTITLES = {
   dashboard: 'Vue d\'ensemble de l\'activité en temps réel',
   ventes: 'Point de vente, factures, devis, commandes et clients',
@@ -29,6 +30,7 @@ const SUBTITLES = {
   qualite: 'Contrôles, libération des lots, non-conformités, HACCP et traçabilité',
   rh: 'Employés, pointage, planning des équipes et paie',
   rapports: 'Analyses financières, commerciales, de production et qualité',
+  formalisation: 'NINEA, RCCM, forme juridique, charges sociales IPRES / CSS, membres du GIE et bilan pour la banque',
   admin: 'Entreprise, utilisateurs, rôles et journal d\'activité',
   imprimes: 'Fiches vierges et états à imprimer, avec votre logo : production, hygiène, stock, ventes, caisse, personnel',
   gardien: 'Surveille les actions sensibles : annulations, remises, pertes, sorties d\'argent, vendeurs, accès',

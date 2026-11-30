@@ -1,6 +1,7 @@
 import { handler, fail, requireModule, n } from '../../../lib/api';
 import { q, one } from '../../../lib/db';
 import { can } from '../../../lib/perms';
+import { progress } from '../../../lib/formalisation';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const monthStart = () => today().slice(0, 8) + '01';
@@ -46,6 +47,11 @@ async function profitRows(cid, where, params) {
   });
 }
 
+async function formalCtx(cid) {
+  return one(`SELECT (SELECT COUNT(*) FROM employees WHERE company_id=$1 AND active) AS employees,
+    (SELECT COUNT(*) FROM cash_transactions WHERE company_id=$1 AND date >= date_trunc('month', current_date)) AS cash_month`, [cid]);
+}
+
 const REPORTS = {
   dashboard: [null, async (cid, qs, user) => {
     const t = today(), m = monthStart();
@@ -61,6 +67,10 @@ const REPORTS = {
         (SELECT COUNT(*) FROM suppliers WHERE company_id=$1) AS suppliers,
         (SELECT COUNT(*) FROM users WHERE company_id=$1) AS users,
         (SELECT COUNT(*) FROM production_orders WHERE company_id=$1) AS productions`, [cid]);
+    }
+    if (show('formalisation')) {
+      const co = await one('SELECT ninea,rccm,legal_form,ipres_number,css_number,formalisation FROM companies WHERE id=$1', [cid]);
+      out.formalisation = progress(co, await formalCtx(cid));
     }
     if (show('ventes') || show('caisse')) {
       out.sales = await one(`SELECT
@@ -160,9 +170,32 @@ const REPORTS = {
     const expenses = await q(`SELECT COALESCE(category,'Divers') AS category, SUM(amount) AS total FROM expenses WHERE company_id=$1 AND date BETWEEN $2 AND $3 GROUP BY 1 ORDER BY 2 DESC`, [cid, from, to]);
     const salaries = (await one(`SELECT COALESCE(SUM(net),0) AS s FROM payrolls WHERE company_id=$1 AND status='paye' AND paid_at BETWEEN $2 AND $3`, [cid, from, to])).s;
     const losses = (await one(`SELECT COALESCE(-SUM(qty*unit_cost),0) AS s FROM stock_movements WHERE company_id=$1 AND type IN ('perte','casse','peremption') AND created_at::date BETWEEN $2 AND $3`, [cid, from, to])).s;
+    // Cotisations IPRES / CSS des salaires payés : part retenue au salarié + part de l'employeur
+    const social = (await one(`SELECT COALESCE(SUM(social_employee+social_employer),0) AS s FROM payrolls WHERE company_id=$1 AND status='paye' AND paid_at BETWEEN $2 AND $3`, [cid, from, to])).s;
     const exp = expenses.reduce((a, e) => a + n(e.total), 0);
     const gross = n(s.revenue) - n(s.cogs);
-    return { from, to, ...s, gross, expenses, expenses_total: exp, salaries, losses, net: gross - exp - n(salaries) - n(losses) };
+    return { from, to, ...s, gross, expenses, expenses_total: exp, salaries, social, losses, net: gross - exp - n(salaries) - n(social) - n(losses) };
+  }],
+
+  // Formalisation : avancement des démarches et données utiles
+  formalisation: ['formalisation', async (cid) => {
+    const co = await one('SELECT ninea,rccm,legal_form,ipres_number,css_number,formalisation,social_rates FROM companies WHERE id=$1', [cid]);
+    const ctx = await formalCtx(cid);
+    return { company: co, ctx, progress: progress(co, ctx),
+      members: await one(`SELECT COUNT(*) FILTER (WHERE active) AS active, COUNT(*) AS total FROM gie_members WHERE company_id=$1`, [cid]) };
+  }],
+  // Charges sociales d'un mois : par employé déclaré, et versements déjà faits
+  social: [['formalisation', 'rh'], async (cid, qs) => {
+    const period = /^\d{4}-\d{2}$/.test(qs.period || '') ? qs.period : today().slice(0, 7);
+    const rows = await q(`SELECT p.id, p.status, p.base, p.bonus, p.social_employee, p.social_employer, p.social_detail, e.name, e.code, e.ipres_number, e.css_number, e.is_cadre, e.declared
+      FROM payrolls p JOIN employees e ON e.id=p.employee_id WHERE p.company_id=$1 AND p.period=$2 ORDER BY e.name`, [cid, period]);
+    const undeclared = (await one('SELECT COUNT(*) AS c FROM employees WHERE company_id=$1 AND active AND NOT declared', [cid])).c;
+    const paid = await q(`SELECT sp.*, a.name AS account_name FROM social_payments sp LEFT JOIN accounts a ON a.id=sp.account_id WHERE sp.company_id=$1 AND sp.period=$2`, [cid, period]);
+    const sum = (f) => rows.reduce((a, r) => a + n(f(r)), 0);
+    const d = (r, k) => (r.social_detail && r.social_detail[k]) || 0;
+    return { period, rows, undeclared, paid,
+      totals: { gross: sum((r) => n(r.base) + n(r.bonus)), ipres: sum((r) => d(r, 'ipres_employee') + d(r, 'ipres_employer')), css: sum((r) => d(r, 'css_employer')),
+        employee: sum((r) => r.social_employee), employer: sum((r) => r.social_employer) } };
   }],
 
   sales: [['rapports', 'ventes'], async (cid, qs) => {
@@ -316,7 +349,7 @@ const REPORTS = {
   }],
 };
 
-const MONEY_REPORTS = new Set(['pnl', 'sales', 'by_product', 'stock', 'balances', 'cash', 'profitability', 'prod_detail']);
+const MONEY_REPORTS = new Set(['social', 'pnl', 'sales', 'by_product', 'stock', 'balances', 'cash', 'profitability', 'prod_detail']);
 
 export default handler(async (req, res, user) => {
   const r = REPORTS[req.query.report];

@@ -52,8 +52,8 @@ export default function CrudTable({
       invalidateRefs(entity);
       toast(edit.id ? 'Modifications enregistrées' : 'Créé avec succès');
       setEdit(null);
+      if (onSaved) await Promise.resolve(onSaved(saved)).catch(() => {});
       reload();
-      onSaved && onSaved(saved);
     } catch (e) { setErr(e.message); } finally { setSaving(false); }
   };
   const del = async (row) => {

@@ -3,6 +3,8 @@ import { guardOp } from '../../../lib/guardian';
 import { tx, q, one } from '../../../lib/db';
 import { can } from '../../../lib/perms';
 import { stockIn, stockOut, reverseMovements, cashTx, itemStock, today } from '../../../lib/stock';
+import { computeSocial, rates as socialRates } from '../../../lib/social';
+import { STEPS, LEGAL_FORMS } from '../../../lib/formalisation';
 
 async function payDoc(t, user, doc, b) {
   const amount = r2(b.amount);
@@ -899,13 +901,95 @@ const OPS = {
     if (!/^\d{4}-\d{2}$/.test(b.period || '')) fail('Période au format AAAA-MM');
     const emps = await t.q('SELECT * FROM employees WHERE company_id=$1 AND active', [user.cid]);
     let created = 0;
+    const co = await t.one('SELECT social_rates FROM companies WHERE id=$1', [user.cid]);
     for (const e of emps) {
       const ex = await t.one('SELECT id FROM payrolls WHERE employee_id=$1 AND period=$2', [e.id, b.period]);
       if (ex) continue;
-      await t.q('INSERT INTO payrolls (company_id,employee_id,period,base,net) VALUES ($1,$2,$3,$4,$4)', [user.cid, e.id, b.period, n(e.base_salary)]);
+      // Employé déclaré à l'IPRES / CSS : cotisations calculées sur le salaire de base
+      const so = e.declared ? computeSocial(e.base_salary, e.is_cadre, co?.social_rates) : null;
+      await t.q('INSERT INTO payrolls (company_id,employee_id,period,base,net,social_employee,social_employer,social_detail) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        [user.cid, e.id, b.period, n(e.base_salary), r2(n(e.base_salary) - (so?.employee || 0)), so?.employee || 0, so?.employer || 0, so]);
       created++;
     }
     return { created };
+  }],
+  // Recalcule les cotisations IPRES / CSS des bulletins non payés du mois (après un changement de primes, de taux ou d'employé déclaré)
+  payroll_social_recalc: ['rh', async (t, user, b) => {
+    if (!/^\d{4}-\d{2}$/.test(b.period || '')) fail('Période au format AAAA-MM');
+    const co = await t.one('SELECT social_rates FROM companies WHERE id=$1', [user.cid]);
+    const rows = await t.q(`SELECT p.*, e.declared, e.is_cadre FROM payrolls p JOIN employees e ON e.id=p.employee_id
+      WHERE p.company_id=$1 AND p.period=$2 AND p.status<>'paye'`, [user.cid, b.period]);
+    for (const p of rows) {
+      const so = p.declared ? computeSocial(n(p.base) + n(p.bonus), p.is_cadre, co?.social_rates) : null;
+      const emp = so?.employee || 0;
+      await t.q('UPDATE payrolls SET social_employee=$1, social_employer=$2, social_detail=$3, net=$4 WHERE id=$5',
+        [emp, so?.employer || 0, so, r2(n(p.base) + n(p.bonus) - n(p.deductions) - n(p.advance) - emp), p.id]);
+    }
+    return { updated: rows.length };
+  }],
+
+  // ---------- FORMALISATION ----------
+  formalisation_save: ['formalisation', async (t, user, b) => {
+    const co = await t.one('SELECT formalisation FROM companies WHERE id=$1 FOR UPDATE', [user.cid]);
+    const sets = [], vals = [user.cid];
+    const put = (col, v) => { vals.push(v); sets.push(`${col}=$${vals.length}`); };
+    for (const k of ['ninea', 'rccm', 'ipres_number', 'css_number']) if (k in b) put(k, (b[k] || '').trim() || null);
+    if ('legal_form' in b) {
+      if (b.legal_form && !LEGAL_FORMS.some((x) => x[0] === b.legal_form)) fail('Forme juridique inconnue');
+      put('legal_form', b.legal_form || null);
+    }
+    if (b.steps) {
+      const cur = co?.formalisation || {};
+      const steps = { ...(cur.steps || {}) };
+      for (const st of STEPS) {
+        const v = b.steps[st.k];
+        if (!v) continue;
+        steps[st.k] = { done: !!v.done, applies: !!v.applies, ref: String(v.ref || '').slice(0, 120), date: /^\d{4}-\d{2}-\d{2}$/.test(v.date || '') ? v.date : null, note: String(v.note || '').slice(0, 300) };
+      }
+      put('formalisation', JSON.stringify({ ...cur, steps }));
+    }
+    if (b.social_rates) put('social_rates', JSON.stringify(socialRates(b.social_rates)));
+    if (!sets.length) return {};
+    return t.one(`UPDATE companies SET ${sets.join(',')} WHERE id=$1 RETURNING id,legal_form,ninea,rccm,ipres_number,css_number,formalisation,social_rates`, vals);
+  }],
+  // Versement des cotisations du mois à l'IPRES ou à la CSS : sortie d'argent, une fois par mois et par organisme
+  social_pay: [['formalisation', 'caisse'], async (t, user, b) => {
+    if (!/^\d{4}-\d{2}$/.test(b.period || '')) fail('Période au format AAAA-MM');
+    if (!['ipres', 'css'].includes(b.organism)) fail('Organisme : IPRES ou CSS');
+    if (!(n(b.amount) > 0)) fail('Montant à verser manquant');
+    const ex = await t.one('SELECT id FROM social_payments WHERE company_id=$1 AND period=$2 AND organism=$3', [user.cid, b.period, b.organism]);
+    if (ex) fail('Ce versement est déjà enregistré pour ce mois');
+    const sp = await t.one(`INSERT INTO social_payments (company_id,period,organism,amount,date,account_id,reference,user_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [user.cid, b.period, b.organism, r2(n(b.amount)), b.date || today(), b.account_id, b.reference || null, user.uid]);
+    await cashTx(t, user, { account_id: b.account_id, amount: -r2(n(b.amount)), category: 'Cotisations sociales', label: `${b.organism === 'ipres' ? 'IPRES' : 'CSS'} — cotisations ${b.period}`, ref_type: 'social_payments', ref_id: sp.id, date: b.date });
+    return sp;
+  }],
+  social_unpay: [['formalisation', 'caisse'], async (t, user, b) => {
+    const sp = await t.one('SELECT * FROM social_payments WHERE id=$1 AND company_id=$2', [b.id, user.cid]);
+    if (!sp) fail('Versement introuvable');
+    await t.q("DELETE FROM cash_transactions WHERE company_id=$1 AND ref_type='social_payments' AND ref_id=$2", [user.cid, sp.id]);
+    await t.q('DELETE FROM social_payments WHERE id=$1', [sp.id]);
+    return { ok: true };
+  }],
+  // Cotisation, apport ou part sociale d'un membre du GIE : entre dans le compte choisi
+  member_contribution_add: ['formalisation', async (t, user, b) => {
+    const m = await t.one('SELECT id,name FROM gie_members WHERE id=$1 AND company_id=$2', [b.member_id, user.cid]);
+    if (!m) fail('Membre introuvable');
+    if (!(n(b.amount) > 0)) fail('Montant manquant');
+    const kind = ['cotisation', 'apport', 'part_sociale'].includes(b.kind) ? b.kind : 'cotisation';
+    const period = /^\d{4}-\d{2}$/.test(b.period || '') ? b.period : null;
+    const c = await t.one(`INSERT INTO member_contributions (company_id,member_id,date,period,kind,amount,account_id,note,user_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [user.cid, m.id, b.date || today(), period, kind, r2(n(b.amount)), b.account_id, b.note || null, user.uid]);
+    const what = { cotisation: 'Cotisation', apport: 'Apport', part_sociale: 'Part sociale' }[kind];
+    await cashTx(t, user, { account_id: b.account_id, amount: r2(n(b.amount)), category: 'Cotisations des membres', label: `${what}${period ? ' ' + period : ''} — ${m.name}`, ref_type: 'member_contributions', ref_id: c.id, date: b.date });
+    return c;
+  }],
+  member_contribution_cancel: ['formalisation', async (t, user, b) => {
+    const c = await t.one('SELECT * FROM member_contributions WHERE id=$1 AND company_id=$2', [b.id, user.cid]);
+    if (!c) fail('Cotisation introuvable');
+    await t.q("DELETE FROM cash_transactions WHERE company_id=$1 AND ref_type='member_contributions' AND ref_id=$2", [user.cid, c.id]);
+    await t.q('DELETE FROM member_contributions WHERE id=$1', [c.id]);
+    return { ok: true };
   }],
   payroll_pay: [['rh', 'caisse'], async (t, user, b) => {
     const p = await t.one('SELECT p.*, e.name FROM payrolls p JOIN employees e ON e.id=p.employee_id WHERE p.id=$1 AND p.company_id=$2 FOR UPDATE', [b.id, user.cid]);
@@ -917,7 +1001,7 @@ const OPS = {
 
   // ---------- ADMIN ----------
   company_update: ['admin', async (t, user, b) => {
-    const f = ['name', 'sector', 'currency', 'address', 'phone', 'email', 'ninea', 'rccm', 'tax_rate', 'invoice_footer', 'logo', 'city', 'slogan'];
+    const f = ['name', 'sector', 'currency', 'address', 'phone', 'email', 'ninea', 'rccm', 'tax_rate', 'invoice_footer', 'logo', 'city', 'slogan', 'legal_form', 'ipres_number', 'css_number'];
     if (b.logo && (!/^data:image\/(png|jpeg|webp);base64,/.test(b.logo) || b.logo.length > 400000)) fail('Logo invalide ou trop lourd');
     const keys = f.filter((k) => k in b);
     if (!keys.length) return {};

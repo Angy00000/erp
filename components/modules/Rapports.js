@@ -50,6 +50,7 @@ function PnL({ range }) {
         <L l={`Marge brute (${margin.toFixed(1)} %)`} v={d.gross} strong />
         {d.expenses.map((e) => <L key={e.category} l={e.category} v={-e.total} neg indent />)}
         <L l="Salaires payés" v={-d.salaries} neg indent />
+        {Number(d.social) > 0 && <L l="Cotisations sociales (IPRES, CSS)" v={-d.social} neg indent />}
         <L l="Pertes de stock (casse, péremption)" v={-d.losses} neg indent />
         <div style={{ borderTop: '2px solid var(--ink)', marginTop: 6 }} />
         <L l="RÉSULTAT NET" v={d.net} strong neg={d.net < 0} />
@@ -57,7 +58,7 @@ function PnL({ range }) {
       <div className="grid" style={{ alignContent: 'start' }}>
         <Stat accent k="Résultat net" v={money(d.net)} s={d.net >= 0 ? 'Bénéfice' : 'Perte'} />
         <Stat k="Marge brute" v={`${margin.toFixed(1)} %`} s={money(d.gross)} />
-        <div className="card card-pad"><h3>Répartition des charges</h3><HBars data={[...d.expenses.map((e) => ({ name: e.category, total: e.total })), { name: 'Salaires', total: d.salaries }].filter((x) => x.total > 0)} /></div>
+        <div className="card card-pad"><h3>Répartition des charges</h3><HBars data={[...d.expenses.map((e) => ({ name: e.category, total: e.total })), { name: 'Salaires', total: d.salaries }, { name: 'Cotisations sociales', total: d.social }].filter((x) => x.total > 0)} /></div>
       </div>
     </div>
   );
