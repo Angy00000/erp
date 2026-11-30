@@ -5,7 +5,6 @@ import CrudTable from '../CrudTable';
 import ActionModal from '../ActionModal';
 import { LEGAL_FORMS, legalLabel, stepStates } from '../../lib/formalisation';
 import { SOCIAL_FIELDS, rates } from '../../lib/social';
-import { waLink } from '../Chrome';
 
 // Formalisation : passer de l'informel au formel, puis le rester (démarches, charges sociales, membres du GIE, bilan pour la banque)
 export default function Formalisation({ can, company, onCompany }) {
@@ -206,10 +205,7 @@ function Echeances({ company }) {
           { k: 'notes', l: 'Notes (où, comment, montant habituel…)', t: 'textarea', full: true },
           { k: 'active', l: 'Active', t: 'bool' },
         ]}
-        rowActions={(r) => r.active && <>
-          <button className="btn sm accent" onClick={() => run(() => op('reminder_done', { id: r.id }), r.recurrence === 'none' ? 'Échéance terminée' : 'Fait : prochaine date enregistrée').then(() => setK((x) => x + 1))}>Fait</button>
-          <a className="btn sm ghost" target="_blank" rel="noreferrer" href={waLink(company?.phone, `Rappel ${company?.name || ''} : ${r.label} — à faire avant le ${date(r.due_date)}.`)}>WhatsApp</a>
-        </>}
+        rowActions={(r) => r.active && <button className="btn sm accent" onClick={() => run(() => op('reminder_done', { id: r.id }), r.recurrence === 'none' ? 'Échéance terminée' : 'Fait : prochaine date enregistrée').then(() => setK((x) => x + 1))}>Fait</button>}
         empty="Aucune échéance. Ajoutez vos dates importantes."
       />
     </div>
