@@ -130,15 +130,16 @@ export default async function consoleApi(req, res) {
           // La numérotation continue après les anciens reçus « ANGY-AAAA-0001 » : les nouveaux sont « ERP-AAAA-0001 ».
           const last = await t.one("SELECT COALESCE(MAX(substring(number from '[0-9]+$')::int),0) AS c FROM subscription_payments WHERE number LIKE $1 OR number LIKE $2", [`ERP-${year}-%`, `ANGY-${year}-%`]);
           const number = `ERP-${year}-${String(Number(last.c) + 1).padStart(4, '0')}`;
-          const r = await t.one('INSERT INTO subscription_payments (company_id,amount,date,method,period_label,new_end,note,number,admin_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',
-            [id, amount, b.date || new Date().toISOString().slice(0, 10), b.method || null, b.period_label || null, newEnd, b.note || null, number, admin.name]);
+          const type = ['achat', 'maintenance', 'installation', 'mensuel', 'autre'].includes(b.type) ? b.type : null;
+          const r = await t.one('INSERT INTO subscription_payments (company_id,amount,date,method,period_label,new_end,note,number,admin_name,type,period_start) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, number',
+            [id, amount, b.date || new Date().toISOString().slice(0, 10), b.method || null, b.period_label || null, newEnd, b.note || null, number, admin.name, type, b.period_start || null]);
           if (newEnd) await t.q("UPDATE companies SET sub_end=$1, status='actif' WHERE id=$2", [newEnd, id]);
-          return r.id;
+          return r;
         });
         await log(admin, 'paiement enregistré', id, { name: c.name, amount });
-        return res.json({ ...(await getCompany()), payment_id: pid });
+        return res.json({ ...(await getCompany()), payment_id: pid.id, payment_number: pid.number });
       }
-      case 'payments': return res.json(await q('SELECT s.*, c.name AS company, c.phone AS company_phone FROM subscription_payments s JOIN companies c ON c.id=s.company_id ORDER BY s.date DESC, s.id DESC LIMIT 300'));
+      case 'payments': return res.json(await q('SELECT s.*, c.name AS company, c.phone AS company_phone, c.contact_name FROM subscription_payments s JOIN companies c ON c.id=s.company_id ORDER BY s.date DESC, s.id DESC LIMIT 300'));
       case 'receipt': {
         const p = await one(`SELECT s.*, c.name AS company, c.phone AS company_phone, c.address AS company_address, c.contact_name FROM subscription_payments s
           JOIN companies c ON c.id=s.company_id WHERE s.id=$1`, [id]);

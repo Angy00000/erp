@@ -92,7 +92,7 @@ function ConsoleApp({ admin, onLogout }) {
           <div className="page-head"><div><h1>{NAV.find((x) => x[0] === tab)?.[1]}</h1></div></div>
           {tab === 'vue' && <Vue go={go} />}
           {tab === 'entreprises' && <Companies focus={focus} />}
-          {tab === 'abonnements' && <Payments go={go} />}
+          {tab === 'abonnements' && <Payments go={go} focus={focus} />}
           {tab === 'demandes' && <Requests />}
           {tab === 'prospects' && <Prospects />}
           {tab === 'annonces' && <Annonces />}
@@ -194,6 +194,10 @@ function Companies({ focus }) {
             <td className="small">{num(c.users)} utilisateur(s) · {num(c.items)} article(s)<br /><span className="muted">{num(c.sales)} vente(s) · {num(c.productions)} prod. · connexion {since(c.last_login)}</span></td>
             <td className="actions">
               <button className="btn sm primary" title="Ouvrir son espace en mode support" onClick={() => act(() => call('impersonate', { id: c.id })).then((r) => r && window.open('/app', '_blank'))}><Ic n="eye" s={14} /> Ouvrir</button>
+              {c.status === 'essai' && <button className="btn sm" title="Activer sans paiement (accès offert)" onClick={() => window.confirm(`Activer ${c.name} sans encaisser de paiement ?`) && act(() => call('company_update', { id: c.id, status: 'actif' }), 'Entreprise activée')}>Activer</button>}
+              {c.status !== 'suspendu'
+                ? <button className="btn sm danger" onClick={() => window.confirm(`Suspendre ${c.name} ? Ses utilisateurs ne pourront plus se connecter.`) && act(() => call('company_update', { id: c.id, status: 'suspendu' }), 'Entreprise suspendue')}>Suspendre</button>
+                : <button className="btn sm" onClick={() => act(() => call('company_update', { id: c.id, status: 'actif' }), 'Entreprise réactivée')}>Réactiver</button>}
               <button className="btn sm" onClick={() => setModal({ k: 'edit', c })}>Gérer</button>
             </td>
           </tr>
@@ -289,40 +293,149 @@ const relanceText = (c) => c.days_left < 0
   ? `Bonjour ${c.contact_name || ''}, ici Angy Company. L'abonnement ERP de ${c.name} a expiré le ${date(c.sub_end)}. Pour retrouver l'accès, merci de procéder au renouvellement${Number(c.price) ? ` (${money(c.price)} ${PERIOD[c.periodicity] || ''})` : ''}. Merci de votre confiance !`
   : `Bonjour ${c.contact_name || ''}, ici Angy Company. ${c.status === 'essai' ? 'La période d\'essai' : 'L\'abonnement'} ERP de ${c.name} se termine le ${date(c.sub_end)} (dans ${c.days_left} jour(s)). Pour continuer sans interruption, merci de procéder au renouvellement${Number(c.price) ? ` (${money(c.price)} ${PERIOD[c.periodicity] || ''})` : ''}. Merci de votre confiance !`;
 
-function Payments({ go }) {
-  const { data, err, reload } = useCall('payments');
-  const { data: comps } = useCall('companies');
-  const [mode, setMode] = useState('');
+// Offre ERP, comme Easy School : un achat (logiciel, installation, formation, 1re année) puis une maintenance par an,
+// ou une installation puis un abonnement mensuel. Les prix sont dans Réglages.
+const OFFRE = {
+  achat: { l: 'Achat du logiciel', court: 'Achat', objet: 'Achat du logiciel ERP : installation, formation et 1re année de maintenance' },
+  maintenance: { l: 'Maintenance annuelle', court: 'Maintenance', objet: 'Maintenance annuelle ERP : hébergement, sauvegardes, mises à jour et assistance' },
+  installation: { l: 'Installation (formule mensuelle)', court: 'Installation', objet: 'Installation de l\'ERP et formation du personnel (formule mensuelle)' },
+  mensuel: { l: 'Abonnement mensuel', court: 'Mensuel', objet: 'Abonnement mensuel ERP' },
+  autre: { l: 'Autre paiement', court: 'Autre', objet: 'Paiement ERP' },
+};
+const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const endAfter = (start, months) => addDays(addMonths(start, months), -1);
+const renewStart = (c) => (c.sub_end && c.days_left >= 0 ? addDays(String(c.sub_end).slice(0, 10), 1) : today());
+const isMonthly = (c, pays) => ['installation', 'mensuel'].includes(pays.find((p) => p.company_id === c.id && p.type && p.type !== 'autre')?.type);
+const nextType = (c, pays) => (c.status === 'essai' ? 'achat' : isMonthly(c, pays) ? 'mensuel' : 'maintenance');
+function situation(c, monthly) {
+  const j = c.sub_end ? c.days_left : null;
+  if (c.status === 'suspendu') return { t: 'Suspendue par vous', cls: 'neg' };
+  if (c.status === 'essai') {
+    if (j === null) return { t: 'En essai sans limite : encaissez l\'achat ou l\'installation', cls: 'warn', u: 1 };
+    return j < 0 ? { t: `Essai terminé, accès coupé depuis ${-j} j`, cls: 'neg', u: 3 } : { t: `En essai jusqu'au ${date(c.sub_end)} (encore ${j} j)`, cls: 'warn', u: j <= 7 ? 2 : 1 };
+  }
+  if (j === null) return { t: 'Active, sans date de fin', cls: 'muted' };
+  if (j < 0) return { t: `${monthly ? 'Mois' : 'Maintenance'} non payé(e) depuis ${-j} j : accès coupé`, cls: 'neg', u: 3 };
+  const lim = monthly ? 7 : 30;
+  return { t: `Active jusqu'au ${date(c.sub_end)}`, s: `encore ${j} j${monthly ? ' · formule mensuelle' : ''}`, cls: j <= lim ? 'warn' : 'pos', u: j <= lim ? 1 : 0 };
+}
+const confirmText = (p) => `Bonjour ${p.contact_name || ''}, ici Angy Company. Nous confirmons la réception de ${money(p.amount)} de ${p.company} (${(OFFRE[p.type] || OFFRE.autre).l.toLowerCase()}), reçu n° ${p.number}.${p.new_end ? ` Votre accès ERP est actif jusqu'au ${date(p.new_end)}.` : ''} Merci pour votre confiance.`;
+
+function Encaisser({ comps, pays, tarifs, companyId, typeInit, onClose, onSaved }) {
+  const [id, setId] = useState(companyId || comps[0]?.id || '');
+  const c = comps.find((x) => x.id === Number(id));
+  const [type, setType] = useState(typeInit || (c ? nextType(c, pays) : 'achat'));
+  const [v, setV] = useState({ date: today(), method: 'wave', reference: '', note: '' });
+  const [months, setMonths] = useState(1); const [withMonth, setWithMonth] = useState(true);
+  const price = (t, n = months, w = withMonth) => (t === 'autre' ? '' : String(t === 'mensuel' ? tarifs.mensuel * n : t === 'installation' ? tarifs.installation + (w ? tarifs.mensuel : 0) : tarifs[t]));
+  const [amount, setAmount] = useState(price(type));
+  const [busy, setBusy] = useState(false);
+  const start = !c ? today() : ['achat', 'installation'].includes(type) ? (v.date || today()) : renewStart(c);
+  const dur = type === 'autre' || type === 'mensuel' ? months : type === 'installation' ? (withMonth ? 1 : 0) : 12;
+  const end = endAfter(start, dur);
+  const chType = (t) => { setType(t); const n = t === 'autre' ? 12 : 1; setMonths(n); setAmount(price(t, n)); };
+  const chCompany = (nid) => { setId(nid); const x = comps.find((y) => y.id === Number(nid)); if (x) chType(nextType(x, pays)); };
+  const go = async () => {
+    setBusy(true);
+    try {
+      const body = { id: Number(id), type, amount: Number(String(amount).replace(/\D/g, '')), date: v.date, method: v.method,
+        note: [v.reference && `Réf. ${v.reference}`, v.note].filter(Boolean).join(' · ') || null,
+        period_label: dur > 0 ? `${OFFRE[type].court} — du ${date(start)} au ${date(end)}` : OFFRE[type].court,
+        period_start: dur > 0 ? start : null, new_end: dur > 0 ? end : null };
+      const r = await call('payment', body);
+      onSaved({ ...body, id: r.payment_id, number: r.payment_number, company: c.name, contact_name: c.contact_name, company_phone: c.phone });
+    } catch (e) { toast(e.message, 'error'); setBusy(false); }
+  };
+  const Opt = ({ t, p, help }) => <button type="button" className={'offer' + (type === t ? ' on' : '')} onClick={() => chType(t)}><b>{OFFRE[t].l}</b><span>{p}</span><small>{help}</small></button>;
+  return (
+    <Modal title="Encaisser un paiement" onClose={onClose} wide footer={<><button className="btn" onClick={onClose}>Annuler</button><button className="btn primary" onClick={go} disabled={busy || !id || !amount}>{busy ? 'Enregistrement…' : `Encaisser ${amount ? money(Number(amount)) : ''}`}</button></>}>
+      <div className="stack">
+        <label className="fl">Entreprise<select className="input" value={id} onChange={(e) => chCompany(e.target.value)}>{comps.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        <div className="small strong">Ce que l'entreprise paie</div>
+        <div className="muted small">Paiement unique</div>
+        <div className="offers g2"><Opt t="achat" p={money(tarifs.achat)} help="active l'entreprise pour 1 an" /><Opt t="maintenance" p={`${money(tarifs.maintenance)} / an`} help="prolonge d'1 an" /></div>
+        <div className="muted small">Formule mensuelle</div>
+        <div className="offers g3"><Opt t="installation" p={money(tarifs.installation)} help="installation et formation" /><Opt t="mensuel" p={`${money(tarifs.mensuel)} / mois`} help="prolonge d'un ou plusieurs mois" /><Opt t="autre" p="montant libre" help="durée au choix" /></div>
+        <div className="grid g2">
+          <label className="fl">Montant reçu (F)<input className="input" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} /></label>
+          {type === 'autre' && <label className="fl">Prolonger l'accès de<select className="input" value={months} onChange={(e) => setMonths(Number(e.target.value))}><option value={0}>Ne pas prolonger</option>{[1, 2, 3, 6, 12, 24].map((n) => <option key={n} value={n}>{n} mois</option>)}</select></label>}
+          {type === 'mensuel' && <label className="fl">Nombre de mois payés<select className="input" value={months} onChange={(e) => { const n = Number(e.target.value); setMonths(n); setAmount(price('mensuel', n)); }}>{[1, 2, 3, 4, 5, 6, 9, 10, 12].map((n) => <option key={n} value={n}>{n} mois — {money(tarifs.mensuel * n)}</option>)}</select></label>}
+          {type === 'installation' && <label className="fl">Avec le 1er mois ?<select className="input" value={withMonth ? '1' : '0'} onChange={(e) => { const w = e.target.value === '1'; setWithMonth(w); setAmount(price('installation', months, w)); }}><option value="1">Oui, + 1er mois : total {money(tarifs.installation + tarifs.mensuel)}</option><option value="0">Non, installation seule</option></select></label>}
+          <label className="fl">Date du paiement<input className="input" type="date" value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} /></label>
+          <label className="fl">Mode<select className="input" value={v.method} onChange={(e) => setV({ ...v, method: e.target.value })}>{Object.entries(PAY_MODES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+          <label className="fl">Référence (n° Wave, OM…)<input className="input" value={v.reference} onChange={(e) => setV({ ...v, reference: e.target.value })} /></label>
+          <label className="fl">Note<input className="input" value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} /></label>
+        </div>
+        {c && dur > 0 && <div className="okbox">Après ce paiement, <b>{c.name}</b> sera <b>active jusqu'au {date(end)}</b>{c.status !== 'actif' ? ' (elle est activée)' : ''}.</div>}
+      </div>
+    </Modal>
+  );
+}
+
+function Payments({ go, focus }) {
+  const { data: pays, err, reload } = useCall('payments');
+  const { data: comps, reload: reloadC } = useCall('companies');
+  const { data: st } = useCall('settings');
+  const [view, setView] = useState('todo'); const [filter, setFilter] = useState(focus ? String(focus) : '');
+  const [enc, setEnc] = useState(null); const [done, setDone] = useState(null);
   if (err) return <div className="err">{err}</div>;
-  if (!data) return <div className="spinner">Chargement…</div>;
-  const rows = data.filter((p) => !mode || p.method === mode);
-  const total = rows.reduce((s, p) => s + Number(p.amount), 0);
-  const due = (comps || []).filter((c) => c.status !== 'suspendu' && c.sub_end && c.days_left <= 7).sort((a, b) => a.days_left - b.days_left);
-  const del = async (p) => { if (!window.confirm(`Supprimer le paiement ${p.number || ''} de ${p.company} ? (l'échéance de l'entreprise n'est pas modifiée)`)) return; try { await call('payment_delete', { id: p.id }); toast('Paiement supprimé'); reload(); } catch (e) { toast(e.message, 'error'); } };
+  if (!pays || !comps || !st) return <div className="spinner">Chargement…</div>;
+  const tarifs = st.tarifs;
+  const real = comps.filter((c) => !c.is_demo);
+  const rowsAll = real.filter((c) => !filter || c.id === Number(filter)).map((c) => ({ c, s: situation(c, isMonthly(c, pays)), t: nextType(c, pays) }))
+    .sort((a, b) => (b.s.u || 0) - (a.s.u || 0) || String(a.c.sub_end || '9').localeCompare(String(b.c.sub_end || '9')));
+  const todo = rowsAll.filter((r) => r.s.u || r.c.status === 'essai');
+  const rows = filter || view === 'all' ? rowsAll : todo;
+  const list = pays.filter((p) => !filter || p.company_id === Number(filter));
+  const relance = (c) => {
+    const j = c.sub_end ? c.days_left : null;
+    const txt = c.status === 'essai'
+      ? `Bonjour ${c.contact_name || ''}, ici Angy Company. Pour activer l'ERP pour ${c.name}${j !== null && j >= 0 ? ` (essai jusqu'au ${date(c.sub_end)})` : ''} : ${money(tarifs.achat)} tout compris (logiciel, installation, formation et 1re année de maintenance), ou ${money(tarifs.installation)} d'installation puis ${money(tarifs.mensuel)} par mois. Merci de nous contacter.`
+      : isMonthly(c, pays)
+      ? `Bonjour ${c.contact_name || ''}, ici Angy Company. ${j !== null && j < 0 ? `L'abonnement mensuel ERP de ${c.name} n'est pas payé depuis le ${date(c.sub_end)}` : `L'abonnement mensuel ERP de ${c.name} est à renouveler avant le ${date(c.sub_end)}`}. Montant : ${money(tarifs.mensuel)} par mois. Merci de nous contacter.`
+      : `Bonjour ${c.contact_name || ''}, ici Angy Company. ${j !== null && j < 0 ? `La maintenance annuelle ERP de ${c.name} n'est pas renouvelée depuis le ${date(c.sub_end)}` : `La maintenance annuelle ERP de ${c.name} est à renouveler avant le ${date(c.sub_end)}`}. Montant : ${money(tarifs.maintenance)} pour un an (hébergement, sauvegardes, mises à jour, assistance). Merci de nous contacter.`;
+    window.open(waLink(c.phone, txt), '_blank', 'noopener');
+  };
+  const del = async (p) => { if (!window.confirm(`Supprimer le reçu ${p.number || ''} de ${p.company} ? (la date d'accès de l'entreprise n'est pas modifiée)`)) return; try { await call('payment_delete', { id: p.id }); toast('Paiement supprimé'); reload(); } catch (e) { toast(e.message, 'error'); } };
   return (
     <>
-      <div className="panel" style={{ marginBottom: 16 }}>
-        <div className="panel-h"><span className="panel-ic"><Ic n="bell" s={16} /></span><h3>À relancer ({due.length})</h3><span className="muted small">abonnements expirés ou se terminant dans 7 jours</span></div>
-        {!due.length && <div className="empty-s ok">Aucune échéance proche 👌</div>}
-        {due.map((c) => (
-          <div key={c.id} className="watch">
-            <span className={'dot ' + (c.days_left < 0 ? 'red' : 'orange')} />
-            <span className="w-n">{c.name}<small>{c.days_left < 0 ? `expiré depuis ${-c.days_left} j` : `fin dans ${c.days_left} j`} · {date(c.sub_end)}{Number(c.price) ? ` · ${money(c.price)} ${PERIOD[c.periodicity] || ''}` : ''}{c.phone ? ` · ${c.phone}` : ' · pas de téléphone'}</small></span>
-            {c.phone && <a className="btn sm" href={waLink(c.phone, relanceText(c))} target="_blank" rel="noreferrer"><Ic n="whatsapp" s={14} /> Relancer</a>}
-            <button className="btn sm primary" onClick={() => go('entreprises', c.id)}>Encaisser</button>
-          </div>
-        ))}
-      </div>
       <div className="toolbar">
-        <select className="input sm" value={mode} onChange={(e) => setMode(e.target.value)}><option value="">Tous les modes</option>{Object.entries(PAY_MODES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        <div className="grow" /><span className="muted small">{rows.length} paiement(s) · {money(total)}</span>
+        {!filter && <><button className={'btn sm' + (view === 'todo' ? ' primary' : '')} onClick={() => setView('todo')}>À traiter ({todo.length})</button><button className={'btn sm' + (view === 'all' ? ' primary' : '')} onClick={() => setView('all')}>Toutes les entreprises ({rowsAll.length})</button></>}
+        <select className="input sm" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">Choisir une entreprise…</option>{real.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+        <div className="grow" />
+        <span className="muted small">Tarifs : achat {money(tarifs.achat)} + {money(tarifs.maintenance)} / an · ou {money(tarifs.installation)} + {money(tarifs.mensuel)} / mois</span>
+        <button className="btn primary" onClick={() => setEnc({ id: filter ? Number(filter) : null })}>+ Encaisser</button>
       </div>
-      <div className="card"><div className="table-wrap"><table className="t">
-        <thead><tr><th>Reçu</th><th>Date</th><th>Entreprise</th><th>Période</th><th>Mode</th><th>Nouvelle échéance</th><th className="r">Montant</th><th /></tr></thead>
-        <tbody>{rows.map((p) => <tr key={p.id}><td className="mono small">{p.number || '—'}</td><td>{date(p.date)}</td><td><b>{p.company}</b></td><td>{p.period_label}</td><td>{PAY_MODES[p.method] || p.method}</td><td>{date(p.new_end)}</td><td className="r">{money(p.amount)}</td>
-          <td className="actions"><a className="btn sm" href={'/recu-abonnement/' + p.id} target="_blank" rel="noreferrer"><Ic n="print" s={14} /> Reçu</a><button className="btn sm danger" title="Supprimer" onClick={() => del(p)}>✕</button></td></tr>)}</tbody>
-        {rows.length > 0 && <tfoot><tr><td>Total</td><td /><td /><td /><td /><td /><td className="r">{money(total)}</td><td /></tr></tfoot>}
-      </table>{!rows.length && <div className="empty">Aucun paiement enregistré. Ouvrez une entreprise → « Paiement / prolongation ».</div>}</div></div>
+      <div className="card" style={{ marginBottom: 16 }}>{!rows.length ? <div className="empty">Rien à traiter : aucune entreprise à activer ni à renouveler bientôt 👌</div> : <div className="table-wrap"><table className="t">
+        <thead><tr><th>Entreprise</th><th>Situation</th><th>À payer ensuite</th><th /></tr></thead>
+        <tbody>{rows.map(({ c, s, t }) => <tr key={c.id}>
+          <td><b>{c.name}</b> <span className={'badge ' + STATUS[c.status]?.[1]}>{STATUS[c.status]?.[0]}</span><br /><span className="muted small">{c.phone || 'pas de téléphone'}</span></td>
+          <td className={'small ' + s.cls}>{s.t}{s.s && <><br /><span className="muted">{s.s}</span></>}</td>
+          <td className="small">{c.status === 'suspendu' ? <span className="muted">—</span> : <>{OFFRE[t].l}<br /><span className="muted">{money(tarifs[t])}{t !== 'achat' && c.sub_end ? ` avant le ${date(c.sub_end)}` : ''}</span></>}</td>
+          <td className="actions">
+            {c.status !== 'suspendu' ? <button className="btn sm primary" onClick={() => setEnc({ id: c.id, type: t })}>{t === 'achat' ? 'Activer (achat)' : 'Renouveler'}</button> : <button className="btn sm" onClick={() => go('entreprises', c.id)}>Gérer</button>}
+            {c.phone && c.status !== 'suspendu' && <button className="btn sm" onClick={() => relance(c)}><Ic n="whatsapp" s={14} /> Relancer</button>}
+          </td></tr>)}</tbody></table></div>}</div>
+      <div className="card"><div className="panel-h" style={{ padding: '14px 16px 0' }}><h3>Paiements reçus</h3><span className="muted small">{list.length} paiement(s) · {money(list.reduce((a, p) => a + Number(p.amount), 0))}</span></div>
+        <div className="table-wrap"><table className="t">
+          <thead><tr><th>Reçu</th><th>Entreprise</th><th>Nature</th><th>Période</th><th className="r">Montant</th><th /></tr></thead>
+          <tbody>{list.map((p) => <tr key={p.id}>
+            <td className="small"><b>{p.number || '—'}</b><br /><span className="muted">{date(p.date)} · {PAY_MODES[p.method] || p.method || '—'}{p.admin_name ? ` · ${p.admin_name}` : ''}</span></td>
+            <td><b>{p.company}</b></td><td className="small">{OFFRE[p.type]?.court || p.period_label || '—'}</td>
+            <td className="small">{p.period_start ? `${date(p.period_start)} → ${date(p.new_end)}` : p.new_end ? `jusqu'au ${date(p.new_end)}` : '—'}</td>
+            <td className="r"><b>{money(p.amount)}</b></td>
+            <td className="actions"><a className="btn sm" href={'/recu-abonnement/' + p.id} target="_blank" rel="noreferrer"><Ic n="print" s={14} /> Reçu</a>
+              {p.company_phone && <a className="btn sm" href={waLink(p.company_phone, confirmText(p))} target="_blank" rel="noreferrer"><Ic n="whatsapp" s={14} /></a>}
+              <button className="btn sm danger" title="Supprimer" onClick={() => del(p)}>✕</button></td></tr>)}</tbody>
+        </table>{!list.length && <div className="empty">Aucun paiement enregistré. Chaque paiement donne un reçu numéroté à imprimer ou à envoyer par WhatsApp.</div>}</div></div>
+      {enc && <Encaisser comps={real.filter((c) => c.status !== 'suspendu' || c.id === enc.id)} pays={pays} tarifs={tarifs} companyId={enc.id} typeInit={enc.type} onClose={() => setEnc(null)} onSaved={(p) => { setEnc(null); setDone(p); reload(); reloadC(); }} />}
+      {done && <Modal title="Paiement encaissé" onClose={() => setDone(null)} footer={<button className="btn primary" onClick={() => setDone(null)}>Terminé</button>}>
+        <p style={{ marginTop: 0 }}>Reçu <b>{done.number}</b> : {money(done.amount)} de <b>{done.company}</b>.{done.new_end ? <> L'entreprise est active jusqu'au <b>{date(done.new_end)}</b>.</> : null}</p>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <a className="btn" href={'/recu-abonnement/' + done.id} target="_blank" rel="noreferrer"><Ic n="print" s={15} /> Imprimer le reçu</a>
+          {done.company_phone && <a className="btn" href={waLink(done.company_phone, confirmText(done))} target="_blank" rel="noreferrer"><Ic n="whatsapp" s={15} /> Confirmer par WhatsApp</a>}
+        </div>
+      </Modal>}
     </>
   );
 }
@@ -482,7 +595,10 @@ function Settings({ admin }) {
         <Form data={d} setData={setD} fields={[{ k: 'whatsapp', l: 'Numéro WhatsApp du support', ph: '77 000 00 00' }, { k: 'telephone', l: 'Téléphone', ph: '77 000 00 00' }, { k: 'email', l: 'Email', t: 'email' }, { k: 'adresse', l: 'Adresse' }]} />
       </div>
       <div className="panel">
-        <div className="panel-h"><span className="panel-ic"><Ic n="clock" s={16} /></span><h3>Inscriptions</h3></div>
+        <div className="panel-h"><span className="panel-ic"><Ic n="clock" s={16} /></span><h3>Offre et inscriptions</h3></div>
+        <div className="small strong" style={{ margin: '4px 0 8px' }}>Tarifs de l'offre ERP (F CFA)</div>
+        <div className="grid g2" style={{ marginBottom: 12 }}>{[['achat', 'Achat du logiciel (1re année comprise)'], ['maintenance', 'Maintenance par an'], ['installation', 'Installation (formule mensuelle)'], ['mensuel', 'Abonnement par mois']].map(([k, l]) => (
+          <label key={k} className="fl">{l}<input className="input" inputMode="numeric" value={d.tarifs?.[k] ?? ''} onChange={(e) => setD({ ...d, tarifs: { ...d.tarifs, [k]: e.target.value.replace(/\D/g, '') } })} /></label>))}</div>
         <Form data={d} setData={setD} fields={[{ k: 'essai_jours', l: 'Durée de l\'essai gratuit (jours)', t: 'number', help: '0 = sans limite. S\'applique aux nouvelles entreprises qui s\'inscrivent seules.' }]} />
         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 16 }}>
           {isOwner ? <button className="btn primary" onClick={save}>Enregistrer les réglages</button> : <span className="muted small">Seul le propriétaire peut modifier les réglages.</span>}

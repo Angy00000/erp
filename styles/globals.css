@@ -1036,3 +1036,15 @@ tr.best-row td { background: var(--green-soft, rgba(30,140,80,.08)); }
 .pr-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 .pr-demo-ok { max-width: 560px; margin: 18px auto 0; padding: 16px; border-radius: 12px; background: #e9f9ef; color: #146c3a; font-weight: 700; text-align: center; }
 @media (max-width: 640px) { .pr-demo { grid-template-columns: 1fr; } }
+/* Console : encaissement façon Easy School */
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.offers { display: grid; gap: 10px; }
+.offers.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.offers.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 640px) { .offers.g2, .offers.g3 { grid-template-columns: 1fr; } }
+.offer { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; border: 1.5px solid var(--line, #e3e7ec); background: #fff; cursor: pointer; font: inherit; }
+.offer b { font-size: 14px; } .offer span { font-size: 13px; } .offer small { font-size: 11.5px; opacity: .75; }
+.offer.on { border-color: #ff7a00; background: #fff4ea; box-shadow: 0 0 0 3px rgba(255,122,0,.12); }
+.fl { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; font-weight: 600; }
+.okbox { padding: 12px 14px; border-radius: 10px; background: #e9f9ef; color: #146c3a; font-size: 13.5px; }
+.t .warn, td.warn { color: #b06a00; }
