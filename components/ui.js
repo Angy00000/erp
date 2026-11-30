@@ -201,6 +201,7 @@ export function RefSelect({ id, f, value, onChange, data }) {
 }
 
 export function Form({ fields, data, setData }) {
+  fields = (fields || []).filter(Boolean);
   const onChange = (k, v) => setData((d) => ({ ...d, [k]: v }));
   return (
     <div className="form">

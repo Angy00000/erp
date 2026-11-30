@@ -14,7 +14,7 @@ export default function Formalisation({ can, company, onCompany }) {
     <div>
       <Tabs value={tab} onChange={setTab} tabs={tabs} />
       {tab === 'steps' && <Steps onCompany={onCompany} />}
-      {tab === 'social' && <Social can={can} />}
+      {tab === 'social' && <Social can={can} company={company} onCompany={onCompany} />}
       {tab === 'members' && <Members company={company} />}
       {tab === 'bilan' && <Bilan />}
     </div>
@@ -94,7 +94,27 @@ function Steps({ onCompany }) {
   );
 }
 
-function Social({ can }) {
+function Social({ can, company, onCompany }) {
+  const on = !!company?.social_enabled;
+  const toggle = (v) => run(() => op('formalisation_save', { social_enabled: v }), v ? 'Calcul des cotisations activé' : 'Calcul des cotisations désactivé')
+    .then(() => op('payroll_social_recalc', { period: today().slice(0, 7) }).catch(() => {}))
+    .then(() => onCompany && onCompany());
+  const choice = (
+    <div className="card card-pad">
+      <h3>Cotisations IPRES et CSS</h3>
+      <p className="muted" style={{ marginTop: 0 }}>C'est un choix : beaucoup d'entreprises ne déclarent pas encore leurs employés. Tant que l'option est désactivée, le logiciel ne calcule rien et ne retire rien des salaires.</p>
+      <label className="row" style={{ gap: 10, alignItems: 'center', cursor: 'pointer' }}>
+        <input type="checkbox" style={{ width: 20, height: 20 }} checked={on} onChange={(e) => (e.target.checked || confirmDo('Désactiver le calcul ? Les cotisations des bulletins non payés du mois seront remises à zéro.')) && toggle(e.target.checked)} />
+        <span className="strong">Calculer automatiquement les cotisations IPRES / CSS sur les salaires</span>
+      </label>
+      {on && <p className="muted small" style={{ marginBottom: 0 }}>Seuls les employés cochés « Déclaré à l'IPRES et à la CSS » (RH → Employés) sont concernés.</p>}
+    </div>
+  );
+  if (!on) return <div className="grid" style={{ gap: 14 }}>{choice}</div>;
+  return <SocialOn can={can} choice={choice} />;
+}
+
+function SocialOn({ can, choice }) {
   const [period, setPeriod] = useState(today().slice(0, 7));
   const { data, reload } = useData(() => report('social', { period }), [period]);
   const { data: f, reload: reloadF } = useData(() => report('formalisation'), []);
@@ -119,6 +139,7 @@ function Social({ can }) {
   };
   return (
     <div className="grid" style={{ gap: 14 }}>
+      {choice}
       <div className="toolbar">
         <input type="month" className="input sm" value={period} onChange={(e) => setPeriod(e.target.value)} />
         <div className="grow" />

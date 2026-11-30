@@ -179,7 +179,7 @@ const REPORTS = {
 
   // Formalisation : avancement des démarches et données utiles
   formalisation: ['formalisation', async (cid) => {
-    const co = await one('SELECT ninea,rccm,legal_form,ipres_number,css_number,formalisation,social_rates FROM companies WHERE id=$1', [cid]);
+    const co = await one('SELECT ninea,rccm,legal_form,ipres_number,css_number,formalisation,social_rates,social_enabled FROM companies WHERE id=$1', [cid]);
     const ctx = await formalCtx(cid);
     return { company: co, ctx, progress: progress(co, ctx),
       members: await one(`SELECT COUNT(*) FILTER (WHERE active) AS active, COUNT(*) AS total FROM gie_members WHERE company_id=$1`, [cid]) };

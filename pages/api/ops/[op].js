@@ -901,12 +901,12 @@ const OPS = {
     if (!/^\d{4}-\d{2}$/.test(b.period || '')) fail('Période au format AAAA-MM');
     const emps = await t.q('SELECT * FROM employees WHERE company_id=$1 AND active', [user.cid]);
     let created = 0;
-    const co = await t.one('SELECT social_rates FROM companies WHERE id=$1', [user.cid]);
+    const co = await t.one('SELECT social_rates, social_enabled FROM companies WHERE id=$1', [user.cid]);
     for (const e of emps) {
       const ex = await t.one('SELECT id FROM payrolls WHERE employee_id=$1 AND period=$2', [e.id, b.period]);
       if (ex) continue;
       // Employé déclaré à l'IPRES / CSS : cotisations calculées sur le salaire de base
-      const so = e.declared ? computeSocial(e.base_salary, e.is_cadre, co?.social_rates) : null;
+      const so = co?.social_enabled && e.declared ? computeSocial(e.base_salary, e.is_cadre, co?.social_rates) : null;
       await t.q('INSERT INTO payrolls (company_id,employee_id,period,base,net,social_employee,social_employer,social_detail) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
         [user.cid, e.id, b.period, n(e.base_salary), r2(n(e.base_salary) - (so?.employee || 0)), so?.employee || 0, so?.employer || 0, so]);
       created++;
@@ -916,11 +916,12 @@ const OPS = {
   // Recalcule les cotisations IPRES / CSS des bulletins non payés du mois (après un changement de primes, de taux ou d'employé déclaré)
   payroll_social_recalc: ['rh', async (t, user, b) => {
     if (!/^\d{4}-\d{2}$/.test(b.period || '')) fail('Période au format AAAA-MM');
-    const co = await t.one('SELECT social_rates FROM companies WHERE id=$1', [user.cid]);
+    const co = await t.one('SELECT social_rates, social_enabled FROM companies WHERE id=$1', [user.cid]);
     const rows = await t.q(`SELECT p.*, e.declared, e.is_cadre FROM payrolls p JOIN employees e ON e.id=p.employee_id
       WHERE p.company_id=$1 AND p.period=$2 AND p.status<>'paye'`, [user.cid, b.period]);
     for (const p of rows) {
-      const so = p.declared ? computeSocial(n(p.base) + n(p.bonus), p.is_cadre, co?.social_rates) : null;
+      // Option désactivée : aucune cotisation (remise à zéro des bulletins non payés)
+      const so = co?.social_enabled && p.declared ? computeSocial(n(p.base) + n(p.bonus), p.is_cadre, co?.social_rates) : null;
       const emp = so?.employee || 0;
       await t.q('UPDATE payrolls SET social_employee=$1, social_employer=$2, social_detail=$3, net=$4 WHERE id=$5',
         [emp, so?.employer || 0, so, r2(n(p.base) + n(p.bonus) - n(p.deductions) - n(p.advance) - emp), p.id]);
@@ -949,8 +950,9 @@ const OPS = {
       put('formalisation', JSON.stringify({ ...cur, steps }));
     }
     if (b.social_rates) put('social_rates', JSON.stringify(socialRates(b.social_rates)));
+    if ('social_enabled' in b) put('social_enabled', !!b.social_enabled);
     if (!sets.length) return {};
-    return t.one(`UPDATE companies SET ${sets.join(',')} WHERE id=$1 RETURNING id,legal_form,ninea,rccm,ipres_number,css_number,formalisation,social_rates`, vals);
+    return t.one(`UPDATE companies SET ${sets.join(',')} WHERE id=$1 RETURNING id,legal_form,ninea,rccm,ipres_number,css_number,formalisation,social_rates,social_enabled`, vals);
   }],
   // Versement des cotisations du mois à l'IPRES ou à la CSS : sortie d'argent, une fois par mois et par organisme
   social_pay: [['formalisation', 'caisse'], async (t, user, b) => {

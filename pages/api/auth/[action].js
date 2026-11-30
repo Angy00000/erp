@@ -14,7 +14,7 @@ export default handler(async (req, res) => {
     const u = await one('SELECT id,name,email,role,active FROM users WHERE id=$1', [p.uid]);
     if (!u || (!u.active && !p.support)) fail('Compte désactivé', 401);
     const company = await one(`SELECT id,name,sector,currency,address,phone,email,ninea,rccm,tax_rate,invoice_footer,status,sub_end,logo,city,slogan,
-      legal_form,ipres_number,css_number,formalisation,social_rates,
+      legal_form,ipres_number,css_number,formalisation,social_rates,social_enabled,
       (sub_end - current_date) AS days_left FROM companies WHERE id=$1`, [p.cid]);
     const blocked = p.support ? null : await companyBlock(p.cid);
     const role = p.support ? p.role : u.role;

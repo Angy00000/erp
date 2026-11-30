@@ -4,27 +4,28 @@ import { Tabs, run, useData, toast } from '../ui';
 import CrudTable from '../CrudTable';
 import ActionModal from '../ActionModal';
 
-export default function RH() {
+export default function RH({ company }) {
+  const social = !!company?.social_enabled;
   const [tab, setTab] = useState('emp');
   return (
     <div>
       <Tabs value={tab} onChange={setTab} tabs={[['emp', 'Employés'], ['att', 'Pointage'], ['plan', 'Planning des équipes'], ['pay', 'Paie']]} />
-      {tab === 'emp' && <Employees />}
+      {tab === 'emp' && <Employees social={social} />}
       {tab === 'att' && <Attendance />}
       {tab === 'plan' && <Schedules />}
-      {tab === 'pay' && <Payroll />}
+      {tab === 'pay' && <Payroll social={social} />}
     </div>
   );
 }
 
-function Employees() {
+function Employees({ social }) {
   return (
     <CrudTable entity="employees" title="Employé" csvName="employes" newLabel="Nouvel employé"
       columns={[
         { k: 'code', l: 'Matricule' }, { k: 'name', l: 'Nom', fmt: (r) => <><span className="strong">{r.name}</span>{!r.active && <span className="muted small"> (inactif)</span>}</>, csv: (r) => r.name },
         { k: 'position', l: 'Poste' }, { k: 'department', l: 'Service' }, { k: 'phone', l: 'Téléphone' }, { k: 'contract_type', l: 'Contrat' },
         { k: 'hire_date', l: 'Embauche', t: 'date' }, { k: 'base_salary', l: 'Salaire de base', t: 'money' },
-        { k: 'declared', l: 'IPRES / CSS', fmt: (r) => r.declared ? <span className="badge green">Déclaré{r.is_cadre ? ' · cadre' : ''}</span> : <span className="badge gray">Non déclaré</span>, csv: (r) => (r.declared ? 'oui' : 'non') },
+        social && { k: 'declared', l: 'IPRES / CSS', fmt: (r) => r.declared ? <span className="badge green">Déclaré{r.is_cadre ? ' · cadre' : ''}</span> : <span className="badge gray">Non déclaré</span>, csv: (r) => (r.declared ? 'oui' : 'non') },
       ]}
       sums={['base_salary']} defaults={{ contract_type: 'CDI', active: true }}
       fields={[
@@ -33,9 +34,9 @@ function Employees() {
         { k: 'phone', l: 'Téléphone' }, { k: 'hire_date', l: 'Date d\'embauche', t: 'date' },
         { k: 'contract_type', l: 'Type de contrat', t: 'select', opts: ['CDI', 'CDD', 'Stage', 'Journalier', 'Prestataire'].map((x) => [x, x]) },
         { k: 'base_salary', l: 'Salaire de base mensuel', t: 'number' }, { k: 'address', l: 'Adresse', full: true },
-        { k: 'declared', l: 'Déclaré à l’IPRES et à la CSS (les cotisations sont calculées sur la paie)', t: 'bool', full: true },
-        { k: 'is_cadre', l: 'Cadre (cotise aussi au régime complémentaire cadres de l’IPRES)', t: 'bool', full: true, show: (d) => d.declared },
-        { k: 'ipres_number', l: 'N° IPRES de l’employé', show: (d) => d.declared }, { k: 'css_number', l: 'N° CSS de l’employé', show: (d) => d.declared },
+        social && { k: 'declared', l: 'Déclaré à l’IPRES et à la CSS (les cotisations sont calculées sur la paie)', t: 'bool', full: true },
+        social && { k: 'is_cadre', l: 'Cadre (cotise aussi au régime complémentaire cadres de l’IPRES)', t: 'bool', full: true, show: (d) => d.declared },
+        social && { k: 'ipres_number', l: 'N° IPRES de l’employé', show: (d) => d.declared }, social && { k: 'css_number', l: 'N° CSS de l’employé', show: (d) => d.declared },
         { k: 'notes', l: 'Notes (formations, visites médicales…)', t: 'textarea', full: true }, { k: 'active', l: 'Actif', t: 'bool' },
       ]}
     />
@@ -96,7 +97,7 @@ function Schedules() {
   );
 }
 
-function Payroll() {
+function Payroll({ social }) {
   const [period, setPeriod] = useState(today().slice(0, 7));
   const [pay, setPay] = useState(null);
   return (
@@ -107,16 +108,16 @@ function Payroll() {
       <CrudTable key={period} entity="payrolls" title="Bulletin de paie" params={{ period }} csvName={'paie-' + period} canCreate={false}
         toolbar={(reload) => <>
           <button className="btn primary" onClick={() => run(() => op('payroll_generate', { period }), null).then((r) => { toast(`${r.created} bulletin(s) généré(s)`); reload(); })}>Générer les bulletins du mois</button>
-          <button className="btn" onClick={() => run(() => op('payroll_social_recalc', { period }), null).then((r) => { toast(`Cotisations recalculées (${r.updated} bulletin(s))`); reload(); })}>Recalculer les cotisations IPRES / CSS</button>
+          {social && <button className="btn" onClick={() => run(() => op('payroll_social_recalc', { period }), null).then((r) => { toast(`Cotisations recalculées (${r.updated} bulletin(s))`); reload(); })}>Recalculer les cotisations IPRES / CSS</button>}
         </>}
-        onSaved={() => op('payroll_social_recalc', { period }).catch(() => {})}
+        onSaved={social ? () => op('payroll_social_recalc', { period }).catch(() => {}) : undefined}
         columns={[
           { k: 'employee_name', l: 'Employé', fmt: (r) => <span className="strong">{r.employee_name}</span>, csv: (r) => r.employee_name }, { k: 'position', l: 'Poste' },
           { k: 'base', l: 'Base', t: 'money' }, { k: 'bonus', l: 'Primes', t: 'money' }, { k: 'deductions', l: 'Retenues', t: 'money' }, { k: 'advance', l: 'Avances', t: 'money' },
-          { k: 'social_employee', l: 'IPRES salarié', t: 'money' }, { k: 'social_employer', l: 'Charges patronales', t: 'money' },
+          social && { k: 'social_employee', l: 'IPRES salarié', t: 'money' }, social && { k: 'social_employer', l: 'Charges patronales', t: 'money' },
           { k: 'net', l: 'Net à payer', t: 'money' }, { k: 'status', l: 'Statut', t: 'badge', map: 'payroll_status' },
         ]}
-        sums={['base', 'bonus', 'deductions', 'advance', 'social_employee', 'social_employer', 'net']}
+        sums={['base', 'bonus', 'deductions', 'advance', ...(social ? ['social_employee', 'social_employer'] : []), 'net']}
         canEdit={(r) => r.status !== 'paye'} canDelete={(r) => r.status !== 'paye'}
         fields={[{ k: 'base', l: 'Salaire de base', t: 'number' }, { k: 'bonus', l: 'Primes / heures sup.', t: 'number' }, { k: 'deductions', l: 'Retenues (absences, cotisations…)', t: 'number' }, { k: 'advance', l: 'Avances déjà versées', t: 'number' }]}
         rowActions={(r, reload) => <>

@@ -20,6 +20,8 @@ export default function CrudTable({
   canEdit = () => true, canDelete = () => true, canCreate = true, lines, csvName, sums = [], onSaved, newLabel, empty,
   initialRange,
 }) {
+  columns = (columns || []).filter(Boolean);
+  if (fields) fields = fields.filter(Boolean);
   // Rôle qui ne voit pas l'argent : on enlève les colonnes de coûts, soldes et valeurs
   if (!ACCESS.money) { columns = columns.filter((c) => !moneyCol(c)); sums = sums.filter((k) => !MONEY_SUM.includes(k)); }
   const [search, setSearch] = useState('');
