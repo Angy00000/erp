@@ -5,15 +5,17 @@ import CrudTable from '../CrudTable';
 import ActionModal from '../ActionModal';
 import { LEGAL_FORMS, legalLabel, stepStates } from '../../lib/formalisation';
 import { SOCIAL_FIELDS, rates } from '../../lib/social';
+import { waLink } from '../Chrome';
 
 // Formalisation : passer de l'informel au formel, puis le rester (démarches, charges sociales, membres du GIE, bilan pour la banque)
 export default function Formalisation({ can, company, onCompany }) {
   const [tab, setTab] = useState('steps');
-  const tabs = [['steps', 'Mes démarches'], ['social', 'Charges sociales'], ['members', 'Membres du GIE / groupement'], ['bilan', 'Bilan pour la banque']];
+  const tabs = [['steps', 'Mes démarches'], ['due', 'Échéances'], ['social', 'Charges sociales'], ['members', 'Membres du GIE / groupement'], ['bilan', 'Bilan pour la banque']];
   return (
     <div>
       <Tabs value={tab} onChange={setTab} tabs={tabs} />
       {tab === 'steps' && <Steps onCompany={onCompany} />}
+      {tab === 'due' && <Echeances company={company} />}
       {tab === 'social' && <Social can={can} company={company} onCompany={onCompany} />}
       {tab === 'members' && <Members company={company} />}
       {tab === 'bilan' && <Bilan />}
@@ -174,6 +176,42 @@ function SocialOn({ can, choice }) {
         onSubmit={(d) => op('formalisation_save', { social_rates: d })} onClose={(ok) => { setEditRates(null); if (ok) { reloadF(); toast('Pensez à recalculer les cotisations des bulletins non payés'); } }}>
         <div className="note" style={{ marginBottom: 10 }}>Valeurs proposées : barèmes connus au 1er janvier 2026. Le taux accidents du travail dépend de votre activité (1 %, 3 % ou 5 %) : prenez celui indiqué par la CSS.</div>
       </ActionModal>}
+    </div>
+  );
+}
+
+const RECUR = [['none', 'Une seule fois'], ['monthly', 'Chaque mois'], ['quarterly', 'Chaque trimestre'], ['yearly', 'Chaque année']];
+export const dueText = (d) => (d < 0 ? `en retard de ${-d} j` : d === 0 ? "aujourd'hui" : `dans ${d} j`);
+
+function Echeances({ company }) {
+  const [k, setK] = useState(0);
+  return (
+    <div className="grid" style={{ gap: 14 }}>
+      <div className="note">Notez ici vos dates à ne pas rater : déclarations fiscales, déclarations IPRES / CSS, renouvellement du bail, de l'assurance, de la patente,
+        d'une autorisation… Vous les saisissez vous-même selon votre situation. Le tableau de bord vous prévient quelques jours avant, et « Fait » passe à la prochaine date si elle se répète.</div>
+      <CrudTable key={k} entity="reminders" title="Échéance" newLabel="Nouvelle échéance" csvName="echeances"
+        defaults={{ recurrence: 'monthly', notify_days: 7, active: true }}
+        columns={[
+          { k: 'label', l: 'Échéance', fmt: (r) => <><span className="strong">{r.label}</span>{!r.active && <span className="muted small"> (terminée)</span>}</>, csv: (r) => r.label },
+          { k: 'due_date', l: 'Date', t: 'date' },
+          { k: 'days_left', l: 'Quand', fmt: (r) => r.active ? <span className={`badge ${r.days_left < 0 ? 'red' : r.days_left <= r.notify_days ? 'amber' : 'gray'}`}>{dueText(Number(r.days_left))}</span> : '—', csv: (r) => r.days_left },
+          { k: 'recurrence', l: 'Répétition', fmt: (r) => RECUR.find((x) => x[0] === r.recurrence)?.[1] || r.recurrence, csv: (r) => r.recurrence },
+          { k: 'last_done', l: 'Dernière fois faite', t: 'date' },
+        ]}
+        fields={[
+          { k: 'label', l: 'Échéance', req: true, full: true, ph: 'Ex. : déclaration mensuelle des impôts, cotisations IPRES, renouvellement du bail…' },
+          { k: 'due_date', l: 'Prochaine date', t: 'date', req: true },
+          { k: 'recurrence', l: 'Se répète', t: 'select', opts: RECUR, req: true },
+          { k: 'notify_days', l: 'Prévenir combien de jours avant', t: 'number' },
+          { k: 'notes', l: 'Notes (où, comment, montant habituel…)', t: 'textarea', full: true },
+          { k: 'active', l: 'Active', t: 'bool' },
+        ]}
+        rowActions={(r) => r.active && <>
+          <button className="btn sm accent" onClick={() => run(() => op('reminder_done', { id: r.id }), r.recurrence === 'none' ? 'Échéance terminée' : 'Fait : prochaine date enregistrée').then(() => setK((x) => x + 1))}>Fait</button>
+          <a className="btn sm ghost" target="_blank" rel="noreferrer" href={waLink(company?.phone, `Rappel ${company?.name || ''} : ${r.label} — à faire avant le ${date(r.due_date)}.`)}>WhatsApp</a>
+        </>}
+        empty="Aucune échéance. Ajoutez vos dates importantes."
+      />
     </div>
   );
 }

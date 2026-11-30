@@ -74,6 +74,7 @@ export default function Dashboard({ go, user, company, can }) {
       <Hero d={d} cashTotal={cashTotal} user={user} company={company} go={go} can={can} />
       {d.setup && <Setup s={d.setup} go={go} />}
       {d.formalisation && d.formalisation.pct < 100 && <Formal f={d.formalisation} go={go} />}
+      {d.reminders && d.reminders.length > 0 && <Rappels rows={d.reminders} go={go} />}
 
       {S && d.money === false && (<>
         <SecTitle t="Ventes" s="Nombre de ventes (ventes annulées non comptées)" />
@@ -426,6 +427,23 @@ function Hero({ d, cashTotal, user, company, go, can }) {
     </div>
     {daily && <DailySummary onClose={() => setDaily(false)} />}
     </>
+  );
+}
+
+function Rappels({ rows, go }) {
+  const t = (n) => (n < 0 ? `en retard de ${-n} j` : n === 0 ? "aujourd'hui" : `dans ${n} j`);
+  return (
+    <div className="setup">
+      <div className="setup-h"><div><b>Échéances à venir</b><span>{rows.length}</span></div></div>
+      <div className="setup-steps">
+        {rows.map((r) => (
+          <button key={r.id} className="step" onClick={() => go('formalisation')}>
+            <span className="step-c" style={Number(r.days_left) < 0 ? { background: '#fbebeb', color: '#b42318' } : undefined}>!</span>
+            {r.label} — {t(Number(r.days_left))}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

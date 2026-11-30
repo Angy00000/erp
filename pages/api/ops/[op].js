@@ -973,6 +973,14 @@ const OPS = {
     await t.q('DELETE FROM social_payments WHERE id=$1', [sp.id]);
     return { ok: true };
   }],
+  // Échéance faite : la prochaine date est calculée si elle se répète, sinon elle est archivée
+  reminder_done: ['formalisation', async (t, user, b) => {
+    const r = await t.one('SELECT * FROM reminders WHERE id=$1 AND company_id=$2 FOR UPDATE', [b.id, user.cid]);
+    if (!r) fail('Échéance introuvable');
+    const step = { monthly: '1 month', quarterly: '3 months', yearly: '1 year' }[r.recurrence];
+    if (step) return t.one(`UPDATE reminders SET last_done=current_date, due_date=(due_date + interval '${step}')::date WHERE id=$1 RETURNING *`, [r.id]);
+    return t.one('UPDATE reminders SET last_done=current_date, active=false WHERE id=$1 RETURNING *', [r.id]);
+  }],
   // Cotisation, apport ou part sociale d'un membre du GIE : entre dans le compte choisi
   member_contribution_add: ['formalisation', async (t, user, b) => {
     const m = await t.one('SELECT id,name FROM gie_members WHERE id=$1 AND company_id=$2', [b.member_id, user.cid]);

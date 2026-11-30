@@ -71,6 +71,8 @@ const REPORTS = {
     if (show('formalisation')) {
       const co = await one('SELECT ninea,rccm,legal_form,ipres_number,css_number,formalisation FROM companies WHERE id=$1', [cid]);
       out.formalisation = progress(co, await formalCtx(cid));
+      out.reminders = await q(`SELECT id, label, due_date, recurrence, (due_date - current_date) AS days_left FROM reminders
+        WHERE company_id=$1 AND active AND due_date <= current_date + notify_days ORDER BY due_date LIMIT 8`, [cid]);
     }
     if (show('ventes') || show('caisse')) {
       out.sales = await one(`SELECT
