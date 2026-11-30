@@ -69,7 +69,7 @@ const REPORTS = {
         (SELECT COUNT(*) FROM production_orders WHERE company_id=$1) AS productions`, [cid]);
     }
     if (show('formalisation')) {
-      const co = await one('SELECT ninea,rccm,legal_form,ipres_number,css_number,formalisation FROM companies WHERE id=$1', [cid]);
+      const co = await one('SELECT ninea,rccm,legal_form,ipres_number,css_number,fra_number,formalisation FROM companies WHERE id=$1', [cid]);
       out.formalisation = progress(co, await formalCtx(cid));
       out.reminders = await q(`SELECT id, label, due_date, recurrence, (due_date - current_date) AS days_left FROM reminders
         WHERE company_id=$1 AND active AND due_date <= current_date + notify_days ORDER BY due_date LIMIT 8`, [cid]);
@@ -181,7 +181,7 @@ const REPORTS = {
 
   // Formalisation : avancement des démarches et données utiles
   formalisation: ['formalisation', async (cid) => {
-    const co = await one('SELECT ninea,rccm,legal_form,ipres_number,css_number,formalisation,social_rates,social_enabled FROM companies WHERE id=$1', [cid]);
+    const co = await one('SELECT ninea,rccm,legal_form,ipres_number,css_number,fra_number,formalisation,social_rates,social_enabled FROM companies WHERE id=$1', [cid]);
     const ctx = await formalCtx(cid);
     return { company: co, ctx, progress: progress(co, ctx),
       members: await one(`SELECT COUNT(*) FILTER (WHERE active) AS active, COUNT(*) AS total FROM gie_members WHERE company_id=$1`, [cid]) };

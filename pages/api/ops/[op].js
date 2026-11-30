@@ -934,7 +934,7 @@ const OPS = {
     const co = await t.one('SELECT formalisation FROM companies WHERE id=$1 FOR UPDATE', [user.cid]);
     const sets = [], vals = [user.cid];
     const put = (col, v) => { vals.push(v); sets.push(`${col}=$${vals.length}`); };
-    for (const k of ['ninea', 'rccm', 'ipres_number', 'css_number']) if (k in b) put(k, (b[k] || '').trim() || null);
+    for (const k of ['ninea', 'rccm', 'ipres_number', 'css_number', 'fra_number']) if (k in b) put(k, (b[k] || '').trim() || null);
     if ('legal_form' in b) {
       if (b.legal_form && !LEGAL_FORMS.some((x) => x[0] === b.legal_form)) fail('Forme juridique inconnue');
       put('legal_form', b.legal_form || null);
@@ -952,7 +952,7 @@ const OPS = {
     if (b.social_rates) put('social_rates', JSON.stringify(socialRates(b.social_rates)));
     if ('social_enabled' in b) put('social_enabled', !!b.social_enabled);
     if (!sets.length) return {};
-    return t.one(`UPDATE companies SET ${sets.join(',')} WHERE id=$1 RETURNING id,legal_form,ninea,rccm,ipres_number,css_number,formalisation,social_rates,social_enabled`, vals);
+    return t.one(`UPDATE companies SET ${sets.join(',')} WHERE id=$1 RETURNING id,legal_form,ninea,rccm,ipres_number,css_number,fra_number,formalisation,social_rates,social_enabled`, vals);
   }],
   // Versement des cotisations du mois à l'IPRES ou à la CSS : sortie d'argent, une fois par mois et par organisme
   social_pay: [['formalisation', 'caisse'], async (t, user, b) => {
@@ -1011,7 +1011,7 @@ const OPS = {
 
   // ---------- ADMIN ----------
   company_update: ['admin', async (t, user, b) => {
-    const f = ['name', 'sector', 'currency', 'address', 'phone', 'email', 'ninea', 'rccm', 'tax_rate', 'invoice_footer', 'logo', 'city', 'slogan', 'legal_form', 'ipres_number', 'css_number'];
+    const f = ['name', 'sector', 'currency', 'address', 'phone', 'email', 'ninea', 'rccm', 'tax_rate', 'invoice_footer', 'logo', 'city', 'slogan', 'legal_form', 'ipres_number', 'css_number', 'fra_number'];
     if (b.logo && (!/^data:image\/(png|jpeg|webp);base64,/.test(b.logo) || b.logo.length > 400000)) fail('Logo invalide ou trop lourd');
     const keys = f.filter((k) => k in b);
     if (!keys.length) return {};

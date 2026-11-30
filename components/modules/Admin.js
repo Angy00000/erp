@@ -58,7 +58,7 @@ function Company({ company, onCompany }) {
         { k: 'phone', l: 'Téléphone(s)' }, { k: 'email', l: 'Email' }, { k: 'address', l: 'Adresse' }, { k: 'city', l: 'Ville', ph: 'Dakar' },
         { k: 'legal_form', l: 'Forme juridique', t: 'select', opts: LEGAL_FORMS },
         { k: 'ninea', l: 'NINEA' }, { k: 'rccm', l: 'RCCM' },
-        { k: 'ipres_number', l: 'N° employeur IPRES' }, { k: 'css_number', l: 'N° employeur CSS' },
+        { k: 'ipres_number', l: 'N° employeur IPRES' }, { k: 'css_number', l: 'N° employeur CSS' }, { k: 'fra_number', l: 'N° autorisation FRA (facultatif)', ph: 'Ex. 1234/2026' },
         { k: 'currency', l: 'Devise' }, { k: 'tax_rate', l: 'Taux de TVA par défaut (%)', t: 'number' },
         { k: 'invoice_footer', l: 'Pied de page des factures (conditions, coordonnées bancaires…)', t: 'textarea', full: true },
       ]} />

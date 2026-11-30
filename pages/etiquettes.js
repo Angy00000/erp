@@ -86,6 +86,7 @@ export default function Etiquettes() {
         {info.lot.expiry_date && <span>À consommer avant <b>{date(info.lot.expiry_date)}</b></span>}
       </div>
       {o.format !== 'petit' && o.conservation && <div className="lb-cons">{o.conservation}</div>}
+      {c.fra_number && <div className="lb-fra">AUT. FRA N° {c.fra_number}</div>}
       <Barcode value={code} />
     </div>
   );

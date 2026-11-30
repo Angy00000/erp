@@ -28,7 +28,7 @@ function Steps({ onCompany }) {
   useEffect(() => {
     if (!data) return;
     const c = data.company || {};
-    setD({ legal_form: c.legal_form || 'informel', ninea: c.ninea || '', rccm: c.rccm || '', ipres_number: c.ipres_number || '', css_number: c.css_number || '', steps: { ...(c.formalisation?.steps || {}) } });
+    setD({ legal_form: c.legal_form || 'informel', ninea: c.ninea || '', rccm: c.rccm || '', ipres_number: c.ipres_number || '', css_number: c.css_number || '', fra_number: c.fra_number || '', steps: { ...(c.formalisation?.steps || {}) } });
   }, [data]);
   if (!data || !d) return <div className="spinner">Chargement…</div>;
   const live = { ...data.company, ...d, formalisation: { ...(data.company.formalisation || {}), steps: d.steps } };
@@ -38,7 +38,7 @@ function Steps({ onCompany }) {
   const pct = applies.length ? Math.round((done / applies.length) * 100) : 0;
   const setStep = (k, patch) => setD((x) => ({ ...x, steps: { ...x.steps, [k]: { ...(x.steps[k] || {}), ...patch } } }));
   const save = () => run(() => op('formalisation_save', d), 'Démarches enregistrées').then(() => { reload(); onCompany && onCompany(); });
-  const refField = { ninea: 'ninea', rccm: 'rccm', ipres: 'ipres_number', css: 'css_number' };
+  const refField = { ninea: 'ninea', rccm: 'rccm', ipres: 'ipres_number', css: 'css_number', sanitaire: 'fra_number' };
 
   return (
     <div className="grid" style={{ gap: 14 }}>
@@ -59,6 +59,7 @@ function Steps({ onCompany }) {
           { k: 'legal_form', l: 'Forme juridique', t: 'select', opts: LEGAL_FORMS, req: true },
           { k: 'ninea', l: 'NINEA' }, { k: 'rccm', l: 'RCCM', ph: 'SN-DKR-2026-…' },
           { k: 'ipres_number', l: 'N° employeur IPRES' }, { k: 'css_number', l: 'N° employeur CSS' },
+          { k: 'fra_number', l: 'N° autorisation FRA (si vous en avez)', ph: 'Ex. 1234/2026' },
         ]} />
         {d.legal_form === 'gie' && <div className="note" style={{ marginTop: 10 }}>GIE : enregistrez les membres et leurs cotisations dans l'onglet « Membres du GIE / groupement ». Elles entrent directement en caisse.</div>}
       </div>
