@@ -2,7 +2,7 @@ import { useState, Fragment } from 'react';
 import { report, money, num, date, monthStart, today, exportCSV, LABELS } from '../../lib/client';
 import { Tabs, useData, Stat, HBars, Bars } from '../ui';
 
-const TAB_TITLES = { pnl: 'Compte de résultat', sales: 'Rapport des ventes', byprod: 'Ventes par produit et format', stock: 'Valorisation du stock', prod: 'Production & coûts', prodmonth: 'Bilan de production par mois', cash: 'Trésorerie', bal: 'Créances & dettes', qual: 'Rapport qualité' };
+const TAB_TITLES = { summary: 'Résumé du mois', pnl: 'Compte de résultat', sales: 'Rapport des ventes', byprod: 'Ventes par produit et format', stock: 'Valorisation du stock', prod: 'Production & coûts', prodmonth: 'Bilan de production par mois', cash: 'Trésorerie', bal: 'Créances & dettes', qual: 'Rapport qualité' };
 
 // En-tête imprimé : logo et coordonnées de l'entreprise, visible seulement à l'impression (comme sur les factures).
 function ReportHead({ company: c, title, range, ranged }) {
@@ -32,11 +32,11 @@ function ReportHead({ company: c, title, range, ranged }) {
 }
 
 export default function Rapports({ can, company }) {
-  const all = [['pnl', 'Compte de résultat', 'rapports'], ['sales', 'Ventes', 'ventes'], ['byprod', 'Par produit & format', 'ventes'], ['stock', 'Valorisation du stock', 'stock'], ['prod', 'Production & coûts', 'production'], ['prodmonth', 'Production par mois', 'production'], ['cash', 'Trésorerie', 'caisse'], ['bal', 'Créances & dettes', 'ventes'], ['qual', 'Qualité', 'qualite']];
+  const all = [['summary', 'Résumé simple', 'rapports'], ['pnl', 'Compte de résultat', 'rapports'], ['sales', 'Ventes', 'ventes'], ['byprod', 'Par produit & format', 'ventes'], ['stock', 'Valorisation du stock', 'stock'], ['prod', 'Production & coûts', 'production'], ['prodmonth', 'Production par mois', 'production'], ['cash', 'Trésorerie', 'caisse'], ['bal', 'Créances & dettes', 'ventes'], ['qual', 'Qualité', 'qualite']];
   const tabs = all.filter((t) => can('rapports') || can(t[2])).map(([k, l]) => [k, l]);
   const [tab, setTab] = useState(tabs[0]?.[0]);
   const [range, setRange] = useState({ from: monthStart(), to: today() });
-  const ranged = ['pnl', 'sales', 'byprod', 'prod', 'prodmonth', 'cash', 'qual'].includes(tab);
+  const ranged = ['summary', 'pnl', 'sales', 'byprod', 'prod', 'prodmonth', 'cash', 'qual'].includes(tab);
   return (
     <div>
       <ReportHead company={company} title={TAB_TITLES[tab]} range={range} ranged={ranged} />
@@ -51,6 +51,7 @@ export default function Rapports({ can, company }) {
         <div className="grow" />
         <button className="btn" onClick={() => window.print()}>Imprimer / PDF</button>
       </div>
+      {tab === 'summary' && <Summary range={range} />}
       {tab === 'pnl' && <PnL range={range} />}
       {tab === 'sales' && <Sales range={range} />}
       {tab === 'byprod' && <ByProduct range={range} />}
@@ -65,6 +66,43 @@ export default function Rapports({ can, company }) {
 }
 
 const Loading = () => <div className="spinner">Calcul du rapport…</div>;
+
+// Résumé en français clair, pensé pour les membres du GIE : grands chiffres, une phrase chacun, pas de jargon.
+function Summary({ range }) {
+  const { data: d } = useData(() => report('summary', range), [range.from, range.to]);
+  if (!d) return <Loading />;
+  const gagne = d.profit;
+  return (
+    <div>
+      <div className="card card-pad">
+        <h3 style={{ margin: 0 }}>Du {date(d.from)} au {date(d.to)}</h3>
+        <p style={{ margin: '8px 0 0', fontSize: 16 }}>
+          {gagne >= 0
+            ? <>Sur cette période, le GIE a vendu pour <b>{money(d.revenue)}</b> et <b className="pos">gagné {money(gagne)}</b>.</>
+            : <>Sur cette période, le GIE a vendu pour <b>{money(d.revenue)}</b> et <b className="neg">perdu {money(-gagne)}</b>.</>}
+        </p>
+      </div>
+      <div className="space" />
+      <div className="grid g3">
+        <Stat accent k="Produit" v={num(Math.round(d.produced))} s={d.liters > 0 ? `${num(Math.round(d.liters * 10) / 10)} litres · ${num(d.orders)} production(s)` : `${num(d.orders)} production(s)`} />
+        <Stat accent k="Vendu" v={money(d.revenue)} s="Argent entré par les ventes" />
+        <Stat accent k="Dépensé" v={money(d.spent)} s="Matières, dépenses et salaires" />
+      </div>
+      <div className="space" />
+      <div className="grid g2">
+        <Stat accent k="Gagné (bénéfice)" v={money(gagne)} s={gagne >= 0 ? 'Ce qui reste après les dépenses' : 'Les dépenses ont dépassé les ventes'} />
+        <Stat k="Valeur du stock aujourd'hui" v={money(d.stock)} s="Matières, emballages et produits finis" />
+      </div>
+      <div className="space" />
+      <div className="grid g3">
+        <Stat k="Argent en caisse" v={money(d.cash)} s="Tous les comptes" />
+        <Stat k="On vous doit" v={money(d.receivable)} s="Clients pas encore payés" />
+        <Stat k="Vous devez" v={money(d.payable)} s="Fournisseurs à payer" />
+      </div>
+      <p className="muted small" style={{ marginTop: 14 }}>« Dépensé » = matières utilisées + dépenses + salaires payés. « Gagné » = vendu − dépensé. Les détails sont dans les autres onglets.</p>
+    </div>
+  );
+}
 
 function PnL({ range }) {
   const { data: d, error } = useData(() => report('pnl', range), [range.from, range.to]);

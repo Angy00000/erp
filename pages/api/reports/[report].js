@@ -165,6 +165,25 @@ const REPORTS = {
     return out;
   }],
 
+  // Résumé simple du mois en français clair : produit, vendu, dépensé, gagné, stock, caisse, qui doit / à qui on doit
+  summary: ['rapports', async (cid, qs) => {
+    const from = qs.from || monthStart(), to = qs.to || today();
+    const s = await one(`SELECT COALESCE(SUM(total),0) AS revenue, COALESCE(SUM(cost),0) AS cogs FROM sales_docs d WHERE company_id=$1 AND ${SALES_OK} AND date BETWEEN $2 AND $3`, [cid, from, to]);
+    const expenses = (await one('SELECT COALESCE(SUM(amount),0) AS s FROM expenses WHERE company_id=$1 AND date BETWEEN $2 AND $3', [cid, from, to])).s;
+    const salaries = (await one(`SELECT COALESCE(SUM(net),0) AS s FROM payrolls WHERE company_id=$1 AND status='paye' AND paid_at BETWEEN $2 AND $3`, [cid, from, to])).s;
+    const prod = await one(`SELECT COUNT(*) AS orders, COALESCE(SUM(po.produced_qty),0) AS produced, COALESCE(SUM(po.produced_qty*COALESCE(i.unit_volume,0)),0) AS liters
+      FROM production_orders po LEFT JOIN items i ON i.id=po.product_id WHERE po.company_id=$1 AND po.status='termine' AND po.finished_at::date BETWEEN $2 AND $3`, [cid, from, to]);
+    const stock = (await one(`SELECT COALESCE(SUM(l.qty*l.unit_cost),0) AS s FROM lots l WHERE l.company_id=$1 AND l.status='ok' AND l.qty>0`, [cid])).s;
+    const cash = (await one(`SELECT COALESCE(SUM(a.initial_balance + COALESCE((SELECT SUM(amount) FROM cash_transactions t WHERE t.account_id=a.id),0)),0) AS s FROM accounts a WHERE a.company_id=$1 AND a.active`, [cid])).s;
+    const receivable = (await one(`SELECT COALESCE(SUM(total-paid),0) AS s FROM sales_docs WHERE company_id=$1 AND type='facture' AND status IN ('valide','partiel')`, [cid])).s;
+    const payable = (await one(`SELECT COALESCE(SUM(pl.received_qty*pl.unit_price),0) - COALESCE((SELECT SUM(amount) FROM payments WHERE company_id=$1 AND party_type='supplier'),0) AS s
+      FROM purchase_lines pl JOIN purchase_orders po ON po.id=pl.po_id WHERE po.company_id=$1 AND po.status<>'annule'`, [cid])).s;
+    const spent = n(s.cogs) + n(expenses) + n(salaries);
+    return { from, to, revenue: n(s.revenue), cogs: n(s.cogs), other_expenses: n(expenses), salaries: n(salaries), spent,
+      profit: n(s.revenue) - spent, orders: n(prod.orders), produced: n(prod.produced), liters: n(prod.liters),
+      stock: n(stock), cash: n(cash), receivable: n(receivable), payable: Math.max(0, n(payable)) };
+  }],
+
   pnl: ['rapports', async (cid, qs) => {
     const from = qs.from || monthStart(), to = qs.to || today();
     const s = await one(`SELECT COALESCE(SUM(total),0) AS revenue, COALESCE(SUM(cost),0) AS cogs, COUNT(*) AS invoices FROM sales_docs d
@@ -379,7 +398,7 @@ const REPORTS = {
   }],
 };
 
-const MONEY_REPORTS = new Set(['social', 'pnl', 'sales', 'by_product', 'stock', 'balances', 'cash', 'profitability', 'prod_detail', 'prod_monthly']);
+const MONEY_REPORTS = new Set(['summary', 'social', 'pnl', 'sales', 'by_product', 'stock', 'balances', 'cash', 'profitability', 'prod_detail', 'prod_monthly']);
 
 export default handler(async (req, res, user) => {
   const r = REPORTS[req.query.report];
