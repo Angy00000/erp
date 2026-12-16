@@ -84,9 +84,45 @@ export default function PrintReport() {
     const tc = orders.reduce((s, o) => s + (Number(o.total_cost) || 0), 0);
     waText = `${c.name} — État de production du ${date(d.from)} au ${date(d.to)}\n${orders.length} production(s) · coût total ${money(tc)}`;
   }
+  const fileName = `${(TITLES[name] || 'document')} ${c.name || ''}`.replace(/[^\w .\-]+/g, '_').trim() + '.pdf';
+  const buildPdf = async () => {
+    const el = document.getElementById('docroot');
+    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
+    const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, ignoreElements: (x) => x.classList && x.classList.contains('no-print') });
+    const W = 210, H = 297;
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
+    const fullH = canvas.width * H / W; // hauteur d'une page A4 en pixels de la capture
+    if (canvas.height <= fullH + 2) {
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, W, canvas.height * W / canvas.width);
+    } else {
+      let y = 0, first = true;
+      while (y < canvas.height - 2) {
+        const h = Math.min(fullH, canvas.height - y);
+        const part = document.createElement('canvas'); part.width = canvas.width; part.height = h;
+        const ctx = part.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, part.width, h);
+        ctx.drawImage(canvas, 0, y, canvas.width, h, 0, 0, canvas.width, h);
+        if (!first) pdf.addPage();
+        first = false;
+        pdf.addImage(part.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, W, h * W / canvas.width);
+        y += h;
+      }
+    }
+    return new File([pdf.output('blob')], fileName, { type: 'application/pdf' });
+  };
+  const onShare = async () => {
+    let canFiles = false;
+    try { canFiles = !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 't.pdf', { type: 'application/pdf' })] }); } catch { canFiles = false; }
+    if (canFiles) {
+      try {
+        const file = await buildPdf();
+        if (navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text: waText }); return; }
+      } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    window.open(waLink(null, waText), '_blank');
+  };
   const Tools = () => (
-    <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 16 }}>
-      {waText && <a className="btn" href={waLink(null, waText)} target="_blank" rel="noreferrer">Partager sur WhatsApp</a>}
+    <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
+      {waText && <button className="btn" onClick={onShare}>Partager sur WhatsApp</button>}
       <button className="btn primary" onClick={() => window.print()}>Imprimer / enregistrer en PDF</button>
     </div>
   );
@@ -95,7 +131,7 @@ export default function PrintReport() {
   if (name === 'summary') {
     const gagne = Number(d.profit) || 0;
     return (
-      <div style={S.page}>
+      <div style={S.page} id="docroot">
         <Tools />
         <Header />
         <p style={{ fontSize: 16, marginTop: 0 }}>{gagne >= 0
@@ -121,7 +157,7 @@ export default function PrintReport() {
     const anyL = months.some((m) => m.liters > 0);
     const T = months.reduce((a, m) => ({ count: a.count + m.count, produced_qty: a.produced_qty + m.produced_qty, liters: a.liters + m.liters, material_cost: a.material_cost + m.material_cost, expenses: a.expenses + m.expenses, cost: a.cost + m.cost, revenue: a.revenue + m.revenue, profit: a.profit + m.profit }), { count: 0, produced_qty: 0, liters: 0, material_cost: 0, expenses: 0, cost: 0, revenue: 0, profit: 0 });
     return (
-      <div style={S.page}>
+      <div style={S.page} id="docroot">
         <Tools />
         <Header />
         {!months.length ? <div style={{ padding: 30, textAlign: 'center', color: '#85918a' }}>Aucune production terminée sur cette période.</div> : (
@@ -166,7 +202,7 @@ export default function PrintReport() {
     const items = (d.items || []).filter((i) => i.type !== 'service');
     const total = items.reduce((s, i) => s + (Number(i.value) || 0), 0);
     return (
-      <div style={S.page}>
+      <div style={S.page} id="docroot">
         <Tools />
         <Header />
         {!items.length ? <div style={{ padding: 30, textAlign: 'center', color: '#85918a' }}>Aucun article en stock.</div> : (
@@ -199,7 +235,7 @@ export default function PrintReport() {
     const orders = d.orders || [];
     const sum = (k) => orders.reduce((s, o) => s + (Number(o[k]) || 0), 0);
     return (
-      <div style={S.page}>
+      <div style={S.page} id="docroot">
         <Tools />
         <Header />
         {!orders.length ? <div style={{ padding: 30, textAlign: 'center', color: '#85918a' }}>Aucune production terminée sur cette période.</div> : (
