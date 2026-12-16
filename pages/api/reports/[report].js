@@ -296,6 +296,34 @@ const REPORTS = {
     return profitRows(cid, 'po.finished_at::date BETWEEN $2 AND $3', [from, to]).then((rows) => ({ from, to, rows }));
   }],
 
+  // Bilan de production par mois : nombre de productions, quantités, argent utilisé (matières + dépenses), ventes, bénéfice et rentabilité
+  prod_monthly: [['production', 'rapports'], async (cid, qs) => {
+    const from = qs.from || today().slice(0, 4) + '-01-01', to = qs.to || today();
+    const rows = await profitRows(cid, 'po.finished_at::date BETWEEN $2 AND $3', [from, to]);
+    const m = new Map();
+    for (const r of rows) {
+      const key = String(r.date || '').slice(0, 7);
+      if (!key) continue;
+      const g = m.get(key) || { month: key, count: 0, produced_qty: 0, liters: 0, material_cost: 0, expenses: 0, cost: 0, revenue: 0, profit: 0, sold_qty: 0 };
+      g.count += 1;
+      g.produced_qty += n(r.produced_qty);
+      g.liters += n(r.liters);
+      g.material_cost += n(r.material_cost);
+      g.expenses += n(r.expense_cost) + n(r.direct_expenses);
+      g.cost += n(r.real_cost);
+      g.revenue += n(r.revenue);
+      g.profit += n(r.profit);
+      g.sold_qty += n(r.sold_qty);
+      m.set(key, g);
+    }
+    const months = [...m.values()].sort((a, b) => a.month.localeCompare(b.month)).map((g) => ({
+      ...g,
+      margin_pct: g.revenue ? (g.profit / g.revenue) * 100 : 0,
+      sold_pct: g.produced_qty ? (g.sold_qty / g.produced_qty) * 100 : 0,
+    }));
+    return { from, to, months };
+  }],
+
   prod_detail: [['production', 'rapports'], async (cid, qs) => {
     const id = parseInt(qs.id, 10);
     const [row] = await profitRows(cid, 'po.id=$2', [id]);
@@ -351,7 +379,7 @@ const REPORTS = {
   }],
 };
 
-const MONEY_REPORTS = new Set(['social', 'pnl', 'sales', 'by_product', 'stock', 'balances', 'cash', 'profitability', 'prod_detail']);
+const MONEY_REPORTS = new Set(['social', 'pnl', 'sales', 'by_product', 'stock', 'balances', 'cash', 'profitability', 'prod_detail', 'prod_monthly']);
 
 export default handler(async (req, res, user) => {
   const r = REPORTS[req.query.report];

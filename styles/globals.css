@@ -223,11 +223,25 @@ table.t { width: 100%; border-collapse: collapse; }
 .space { height: 14px; }
 .spinner { padding: 40px; text-align: center; color: var(--ink-3); }
 
+.print-only { display: none; }
+
 @media print {
   .side, .topbar, .no-print, .toolbar, .tabs { display: none !important; }
   .content { padding: 0; }
   .card { box-shadow: none; border: 0; }
   body { background: #fff; }
+  .print-only { display: block !important; }
+  .report-head { display: flex !important; justify-content: space-between; align-items: flex-start;
+    gap: 16px; border-bottom: 3px solid #0f3d2e; padding-bottom: 14px; margin-bottom: 18px; }
+  .report-head .rh-id { display: flex; gap: 12px; align-items: flex-start; }
+  .report-head .rh-id img { width: 64px; height: 64px; object-fit: contain; }
+  .report-head .rh-name { font-size: 20px; font-weight: 800; color: #0f3d2e; }
+  .report-head .rh-slogan { font-style: italic; color: #4b5a52; }
+  .report-head .rh-meta { color: #4b5a52; margin-top: 3px; line-height: 1.45; font-size: 12px; }
+  .report-head .rh-title { text-align: right; }
+  .report-head .rh-t { font-size: 17px; font-weight: 800; text-transform: uppercase; }
+  .report-head .rh-period { margin-top: 3px; font-size: 13px; }
+  .report-head .rh-date { color: #85918a; font-size: 11px; margin-top: 2px; }
 }
 
 /* =========================================================

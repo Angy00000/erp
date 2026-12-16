@@ -2,14 +2,44 @@ import { useState, Fragment } from 'react';
 import { report, money, num, date, monthStart, today, exportCSV, LABELS } from '../../lib/client';
 import { Tabs, useData, Stat, HBars, Bars } from '../ui';
 
-export default function Rapports({ can }) {
-  const all = [['pnl', 'Compte de résultat', 'rapports'], ['sales', 'Ventes', 'ventes'], ['byprod', 'Par produit & format', 'ventes'], ['stock', 'Valorisation du stock', 'stock'], ['prod', 'Production & coûts', 'production'], ['cash', 'Trésorerie', 'caisse'], ['bal', 'Créances & dettes', 'ventes'], ['qual', 'Qualité', 'qualite']];
+const TAB_TITLES = { pnl: 'Compte de résultat', sales: 'Rapport des ventes', byprod: 'Ventes par produit et format', stock: 'Valorisation du stock', prod: 'Production & coûts', prodmonth: 'Bilan de production par mois', cash: 'Trésorerie', bal: 'Créances & dettes', qual: 'Rapport qualité' };
+
+// En-tête imprimé : logo et coordonnées de l'entreprise, visible seulement à l'impression (comme sur les factures).
+function ReportHead({ company: c, title, range, ranged }) {
+  if (!c) return null;
+  return (
+    <div className="print-only report-head">
+      <div className="rh-id">
+        {c.logo && <img src={c.logo} alt="" />}
+        <div>
+          <div className="rh-name">{c.name}</div>
+          {c.slogan && <div className="rh-slogan">{c.slogan}</div>}
+          <div className="rh-meta">
+            {c.sector && <div>{c.sector}</div>}
+            {c.address && <div>{c.address}</div>}
+            {(c.phone || c.email) && <div>{[c.phone, c.email].filter(Boolean).join(' · ')}</div>}
+            {(c.ninea || c.rccm) && <div>{[c.ninea && 'NINEA ' + c.ninea, c.rccm && 'RCCM ' + c.rccm].filter(Boolean).join(' · ')}</div>}
+          </div>
+        </div>
+      </div>
+      <div className="rh-title">
+        <div className="rh-t">{title}</div>
+        {ranged && <div className="rh-period">{date(range.from)} au {date(range.to)}</div>}
+        <div className="rh-date">Édité le {date(today())}</div>
+      </div>
+    </div>
+  );
+}
+
+export default function Rapports({ can, company }) {
+  const all = [['pnl', 'Compte de résultat', 'rapports'], ['sales', 'Ventes', 'ventes'], ['byprod', 'Par produit & format', 'ventes'], ['stock', 'Valorisation du stock', 'stock'], ['prod', 'Production & coûts', 'production'], ['prodmonth', 'Production par mois', 'production'], ['cash', 'Trésorerie', 'caisse'], ['bal', 'Créances & dettes', 'ventes'], ['qual', 'Qualité', 'qualite']];
   const tabs = all.filter((t) => can('rapports') || can(t[2])).map(([k, l]) => [k, l]);
   const [tab, setTab] = useState(tabs[0]?.[0]);
   const [range, setRange] = useState({ from: monthStart(), to: today() });
-  const ranged = ['pnl', 'sales', 'byprod', 'prod', 'cash', 'qual'].includes(tab);
+  const ranged = ['pnl', 'sales', 'byprod', 'prod', 'prodmonth', 'cash', 'qual'].includes(tab);
   return (
     <div>
+      <ReportHead company={company} title={TAB_TITLES[tab]} range={range} ranged={ranged} />
       <Tabs value={tab} onChange={setTab} tabs={tabs} />
       <div className="toolbar">
         {ranged && <>
@@ -26,6 +56,7 @@ export default function Rapports({ can }) {
       {tab === 'byprod' && <ByProduct range={range} />}
       {tab === 'stock' && <StockVal />}
       {tab === 'prod' && <Prod range={range} />}
+      {tab === 'prodmonth' && <ProdMonthly range={range} />}
       {tab === 'cash' && <Cash range={range} />}
       {tab === 'bal' && <Balances />}
       {tab === 'qual' && <Qual range={range} />}
@@ -138,6 +169,63 @@ function Prod({ range }) {
       </div>
       <div className="space" />
       <Table title="Détail des ordres de fabrication" rows={d.orders} foot={['total_cost']} cols={[['date', 'Date', 'date'], ['number', 'OF'], ['product', 'Produit'], ['lot_number', 'Lot'], ['produced_qty', 'Produit', 'qty'], ['rejected_qty', 'Rebut', 'qty'], ['material_cost', 'Matières', 'money'], ['labor_cost', 'M.O.', 'money'], ['overhead_cost', 'Frais', 'money'], ['total_cost', 'Total', 'money'], ['unit_cost', 'Coût unit.', 'money']]} />
+    </div>
+  );
+}
+
+const moisLabel = (ym) => { const p = String(ym || '').split('-'); const names = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre']; return (names[+p[1]] || p[1]) + ' ' + p[0]; };
+const pctN = (a, b) => (b ? `${Math.round((a / b) * 100)} %` : '—');
+
+// Bilan de production par mois : combien produit, l'argent utilisé (matières + dépenses) et le bénéfice de chaque mois.
+function ProdMonthly({ range }) {
+  const { data: d } = useData(() => report('prod_monthly', range), [range.from, range.to]);
+  if (!d) return <Loading />;
+  const months = d.months || [];
+  if (!months.length) return <div className="card empty">Aucune production terminée sur cette période.</div>;
+  const anyLiters = months.some((m) => m.liters > 0);
+  const T = months.reduce((a, m) => ({ count: a.count + m.count, produced_qty: a.produced_qty + m.produced_qty, liters: a.liters + m.liters, material_cost: a.material_cost + m.material_cost, expenses: a.expenses + m.expenses, cost: a.cost + m.cost, revenue: a.revenue + m.revenue, profit: a.profit + m.profit }), { count: 0, produced_qty: 0, liters: 0, material_cost: 0, expenses: 0, cost: 0, revenue: 0, profit: 0 });
+  const best = [...months].sort((a, b) => b.profit - a.profit)[0];
+  return (
+    <div>
+      <div className="grid g4">
+        <Stat accent k="Productions" v={num(T.count)} s={`sur ${months.length} mois`} />
+        <Stat k="Argent utilisé" v={money(T.cost)} s={`matières ${money(T.material_cost)} + dépenses ${money(T.expenses)}`} />
+        <Stat k="Chiffre d'affaires" v={money(T.revenue)} s={`écoulé des productions`} />
+        <Stat k="Bénéfice réalisé" v={money(T.profit)} s={`rentabilité ${pctN(T.profit, T.revenue)}`} />
+      </div>
+      <div className="space" />
+      <div className="card">
+        <div className="card-pad row" style={{ justifyContent: 'space-between', paddingBottom: 6 }}><h3 style={{ margin: 0 }}>Bilan par mois</h3>
+          <button className="btn sm no-print" onClick={() => exportCSV('production-par-mois', [{ k: 'month', l: 'Mois', csv: (r) => moisLabel(r.month) }, { k: 'count', l: 'Productions' }, { k: 'produced_qty', l: 'Quantité' }, { k: 'liters', l: 'Litres' }, { k: 'material_cost', l: 'Coût matières' }, { k: 'expenses', l: 'Dépenses' }, { k: 'cost', l: 'Coût total' }, { k: 'revenue', l: 'Chiffre d\'affaires' }, { k: 'profit', l: 'Bénéfice' }], months)}>CSV</button></div>
+        <div className="table-wrap"><table className="t">
+          <thead><tr>
+            <th>Mois</th><th className="r">Productions</th><th className="r">Quantité</th>{anyLiters && <th className="r">Litres</th>}
+            <th className="r">Matières</th><th className="r">Dépenses</th><th className="r">Coût total</th><th className="r">Chiffre d'affaires</th><th className="r">Bénéfice</th><th className="r">Rentabilité</th><th className="r">Écoulé</th>
+          </tr></thead>
+          <tbody>{months.map((m) => (
+            <tr key={m.month}>
+              <td className="nm"><b>{moisLabel(m.month)}</b></td>
+              <td className="r nw">{num(m.count)}</td>
+              <td className="r nw">{num(Math.round(m.produced_qty))}</td>
+              {anyLiters && <td className="r nw">{m.liters > 0 ? num(Math.round(m.liters * 10) / 10) : '—'}</td>}
+              <td className="r nw">{money(m.material_cost)}</td>
+              <td className="r nw">{money(m.expenses)}</td>
+              <td className="r nw strong">{money(m.cost)}</td>
+              <td className="r nw">{money(m.revenue)}</td>
+              <td className={'r nw strong ' + (m.profit >= 0 ? 'pos' : 'neg')}>{money(m.profit)}</td>
+              <td className={'r nw ' + (m.margin_pct >= 0 ? '' : 'neg')}>{pctN(m.profit, m.revenue)}</td>
+              <td className="r nw">{Math.round(m.sold_pct)} %</td>
+            </tr>
+          ))}</tbody>
+          <tfoot><tr>
+            <td>Total</td><td className="r">{num(T.count)}</td><td className="r">{num(Math.round(T.produced_qty))}</td>{anyLiters && <td className="r">{T.liters > 0 ? num(Math.round(T.liters * 10) / 10) : ''}</td>}
+            <td className="r">{money(T.material_cost)}</td><td className="r">{money(T.expenses)}</td><td className="r">{money(T.cost)}</td><td className="r">{money(T.revenue)}</td><td className="r">{money(T.profit)}</td><td className="r">{pctN(T.profit, T.revenue)}</td><td className="r">{pctN(T.produced_qty && months.reduce((a, m) => a + m.sold_qty, 0), T.produced_qty)}</td>
+          </tr></tfoot>
+        </table></div>
+        {best && T.profit > 0 && <div className="muted small card-pad" style={{ paddingTop: 4 }}>Meilleur mois : <b>{moisLabel(best.month)}</b> avec {money(best.profit)} de bénéfice.</div>}
+      </div>
+      <div className="space" />
+      <div className="card card-pad no-print"><h3>Bénéfice par mois</h3><HBars data={months.map((m) => ({ name: moisLabel(m.month), total: m.profit }))} /></div>
     </div>
   );
 }
