@@ -2,7 +2,7 @@ import { useState, Fragment } from 'react';
 import { report, money, num, date, monthStart, today, exportCSV, LABELS } from '../../lib/client';
 import { Tabs, useData, Stat, HBars, Bars, Area } from '../ui';
 
-const TAB_TITLES = { summary: 'Résumé du mois', pnl: 'Compte de résultat', sales: 'Rapport des ventes', byprod: 'Ventes par produit et format', stock: 'Valorisation du stock', prod: 'Production & coûts', prodmonth: 'Bilan de production par mois', cash: 'Trésorerie', bal: 'Créances & dettes', qual: 'Rapport qualité' };
+const TAB_TITLES = { summary: 'Résumé du mois', canevas: 'Suivi des productions et ventes', pnl: 'Compte de résultat', sales: 'Rapport des ventes', byprod: 'Ventes par produit et format', stock: 'Valorisation du stock', prod: 'Production & coûts', prodmonth: 'Bilan de production par mois', cash: 'Trésorerie', bal: 'Créances & dettes', qual: 'Rapport qualité' };
 
 // En-tête imprimé : logo et coordonnées de l'entreprise, visible seulement à l'impression (comme sur les factures).
 function ReportHead({ company: c, title, range, ranged }) {
@@ -32,11 +32,11 @@ function ReportHead({ company: c, title, range, ranged }) {
 }
 
 export default function Rapports({ can, company }) {
-  const all = [['summary', 'Résumé simple', 'rapports'], ['pnl', 'Compte de résultat', 'rapports'], ['sales', 'Ventes', 'ventes'], ['byprod', 'Par produit & format', 'ventes'], ['stock', 'Valorisation du stock', 'stock'], ['prod', 'Production & coûts', 'production'], ['prodmonth', 'Production par mois', 'production'], ['cash', 'Trésorerie', 'caisse'], ['bal', 'Créances & dettes', 'ventes'], ['qual', 'Qualité', 'qualite']];
+  const all = [['summary', 'Résumé simple', 'rapports'], ['canevas', 'Suivi GIE (canevas)', 'rapports'], ['pnl', 'Compte de résultat', 'rapports'], ['sales', 'Ventes', 'ventes'], ['byprod', 'Par produit & format', 'ventes'], ['stock', 'Valorisation du stock', 'stock'], ['prod', 'Production & coûts', 'production'], ['prodmonth', 'Production par mois', 'production'], ['cash', 'Trésorerie', 'caisse'], ['bal', 'Créances & dettes', 'ventes'], ['qual', 'Qualité', 'qualite']];
   const tabs = all.filter((t) => can('rapports') || can(t[2])).map(([k, l]) => [k, l]);
   const [tab, setTab] = useState(tabs[0]?.[0]);
   const [range, setRange] = useState({ from: monthStart(), to: today() });
-  const ranged = ['summary', 'pnl', 'sales', 'byprod', 'prod', 'prodmonth', 'cash', 'qual'].includes(tab);
+  const ranged = ['summary', 'canevas', 'pnl', 'sales', 'byprod', 'prod', 'prodmonth', 'cash', 'qual'].includes(tab);
   return (
     <div>
       <ReportHead company={company} title={TAB_TITLES[tab]} range={range} ranged={ranged} />
@@ -52,6 +52,7 @@ export default function Rapports({ can, company }) {
         <button className="btn" onClick={() => window.print()}>Imprimer / PDF</button>
       </div>
       {tab === 'summary' && <Summary range={range} />}
+      {tab === 'canevas' && <Canevas range={range} />}
       {tab === 'pnl' && <PnL range={range} />}
       {tab === 'sales' && <Sales range={range} />}
       {tab === 'byprod' && <ByProduct range={range} />}
@@ -103,6 +104,40 @@ function Summary({ range }) {
         <Stat k="Vous devez" v={money(d.payable)} s="Fournisseurs à payer" />
       </div>
       <p className="muted small" style={{ marginTop: 14 }}>« Dépensé » = matières utilisées + dépenses + salaires payés. « Gagné » = vendu − dépensé. Les détails sont dans les autres onglets.</p>
+    </div>
+  );
+}
+
+// Canevas de suivi (modèle Intermondes / Graines) : tableau par produit + bilan bimestriel.
+function Canevas({ range }) {
+  const { data: d } = useData(() => report('gie_canevas', range), [range.from, range.to]);
+  if (!d) return <Loading />;
+  const products = d.products || [], t = d.total || {}, b = d.bilan || {};
+  return (
+    <div>
+      <div className="row no-print" style={{ justifyContent: 'flex-end', marginBottom: 10 }}>
+        <a className="btn primary" href={`/print/report/gie_canevas?from=${range.from}&to=${range.to}`} target="_blank" rel="noreferrer">Aperçu / Imprimer / WhatsApp</a>
+      </div>
+      <div className="card">
+        <div className="card-pad" style={{ paddingBottom: 4 }}><h3 style={{ margin: 0 }}>Tableau de suivi des productions et ventes</h3></div>
+        <div className="table-wrap"><table className="t">
+          <thead><tr><th>Produits</th><th className="r">Quantité produite</th><th className="r">Coût de la production</th><th className="r">Ventes totales</th><th className="r">Bénéfices</th></tr></thead>
+          <tbody>{products.length ? products.map((p, i) => (
+            <tr key={i}><td className="nm"><b>{p.product}</b></td><td className="r nw">{num(Math.round(p.produced))} {p.unit || ''}</td><td className="r nw">{money(p.cost)}</td><td className="r nw">{money(p.revenue)}</td><td className={'r nw strong ' + (p.profit >= 0 ? 'pos' : 'neg')}>{money(p.profit)}</td></tr>
+          )) : <tr><td colSpan={5} className="muted" style={{ padding: 16 }}>Aucune production terminée sur cette période.</td></tr>}</tbody>
+          <tfoot><tr><td>Total</td><td className="r">{num(Math.round(t.produced || 0))}</td><td className="r">{money(t.cost)}</td><td className="r">{money(t.revenue)}</td><td className="r">{money(t.profit)}</td></tr></tfoot>
+        </table></div>
+      </div>
+      <div className="space" />
+      <div className="card card-pad"><h3 style={{ marginTop: 0 }}>Bilan bimestriel</h3>
+        <div className="grid g3">
+          <Stat k="Ventes" v={money(b.ventes)} />
+          <Stat k="Dépenses" v={money(b.depenses)} s="Coût de production + dépenses" />
+          <Stat accent k="Bénéfices" v={money(b.benefices)} />
+          <Stat k="Salaire" v={money(b.salaire)} s="Salaires payés" />
+          <Stat k="Amortissement" v="à compléter" s="Non suivi par le logiciel" />
+        </div>
+      </div>
     </div>
   );
 }

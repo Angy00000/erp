@@ -165,6 +165,25 @@ const REPORTS = {
     return out;
   }],
 
+  // Canevas de suivi des productions et ventes (modèle Intermondes / Graines) : par produit + bilan bimestriel
+  gie_canevas: ['rapports', async (cid, qs) => {
+    const from = qs.from || monthStart(), to = qs.to || today();
+    const rows = await profitRows(cid, 'po.finished_at::date BETWEEN $2 AND $3', [from, to]);
+    const m = new Map();
+    for (const r of rows) {
+      const g = m.get(r.product) || { product: r.product, unit: r.unit, produced: 0, cost: 0, revenue: 0, profit: 0 };
+      g.produced += n(r.produced_qty); g.cost += r.real_cost; g.revenue += n(r.revenue); g.profit += r.profit;
+      m.set(r.product, g);
+    }
+    const products = [...m.values()].sort((a, b) => b.revenue - a.revenue);
+    const total = products.reduce((a, p) => ({ produced: a.produced + p.produced, cost: a.cost + p.cost, revenue: a.revenue + p.revenue, profit: a.profit + p.profit }), { produced: 0, cost: 0, revenue: 0, profit: 0 });
+    const autres = n((await one('SELECT COALESCE(SUM(amount),0) AS s FROM expenses WHERE company_id=$1 AND production_id IS NULL AND date BETWEEN $2 AND $3', [cid, from, to])).s);
+    const salaire = n((await one(`SELECT COALESCE(SUM(net),0) AS s FROM payrolls WHERE company_id=$1 AND status='paye' AND paid_at BETWEEN $2 AND $3`, [cid, from, to])).s);
+    const depenses = total.cost + autres;
+    const ventes = total.revenue;
+    return { from, to, products, total, bilan: { ventes, depenses, salaire, amortissement: 0, benefices: ventes - depenses - salaire } };
+  }],
+
   // Résumé simple du mois en français clair : produit, vendu, dépensé, gagné, stock, caisse, qui doit / à qui on doit
   summary: ['rapports', async (cid, qs) => {
     const from = qs.from || monthStart(), to = qs.to || today();
@@ -398,7 +417,7 @@ const REPORTS = {
   }],
 };
 
-const MONEY_REPORTS = new Set(['summary', 'social', 'pnl', 'sales', 'by_product', 'stock', 'balances', 'cash', 'profitability', 'prod_detail', 'prod_monthly']);
+const MONEY_REPORTS = new Set(['summary', 'gie_canevas', 'social', 'pnl', 'sales', 'by_product', 'stock', 'balances', 'cash', 'profitability', 'prod_detail', 'prod_monthly']);
 
 export default handler(async (req, res, user) => {
   const r = REPORTS[req.query.report];

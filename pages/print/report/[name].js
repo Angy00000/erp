@@ -12,6 +12,7 @@ const S = {
   td: { padding: '9px 8px', borderBottom: '1px solid #eee' },
   r: { textAlign: 'right' },
   card: { border: '1px solid #e4e2d9', borderRadius: 12, padding: '14px 16px' },
+  bd: { border: '1px solid #333', padding: '9px 8px', textAlign: 'left', fontSize: 12.5 },
   k: { fontSize: 11.5, color: '#85918a', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.03em' },
   v: { fontSize: 22, fontWeight: 800, marginTop: 6 },
   s: { fontSize: 12, color: '#85918a', marginTop: 4 },
@@ -20,7 +21,7 @@ const S = {
 const MOIS = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 const moisLabel = (ym) => { const p = String(ym || '').split('-'); return (MOIS[+p[1]] || p[1]) + ' ' + p[0]; };
 
-const TITLES = { summary: 'Résumé du mois', prod_monthly: 'Bilan de production par mois', stock: 'État du stock', production: 'État de production' };
+const TITLES = { summary: 'Résumé du mois', prod_monthly: 'Bilan de production par mois', stock: 'État du stock', production: 'État de production', gie_canevas: 'Suivi des productions et ventes' };
 
 export default function PrintReport() {
   const router = useRouter();
@@ -83,6 +84,9 @@ export default function PrintReport() {
     const orders = d.orders || [];
     const tc = orders.reduce((s, o) => s + (Number(o.total_cost) || 0), 0);
     waText = `${c.name} — État de production du ${date(d.from)} au ${date(d.to)}\n${orders.length} production(s) · coût total ${money(tc)}`;
+  } else if (name === 'gie_canevas') {
+    const b = d.bilan || {};
+    waText = `${c.name} — Suivi des productions et ventes\nPériode : ${date(d.from)} au ${date(d.to)}\nVentes : ${money(b.ventes)}\nDépenses : ${money(b.depenses)}\nSalaire : ${money(b.salaire)}\nBénéfices : ${money(b.benefices)}`;
   }
   const fileName = `${(TITLES[name] || 'document')} ${c.name || ''}`.replace(/[^\w .\-]+/g, '_').trim() + '.pdf';
   const buildPdf = async () => {
@@ -268,6 +272,63 @@ export default function PrintReport() {
             </tr></tfoot>
           </table>
         )}
+      </div>
+    );
+  }
+
+  if (name === 'gie_canevas') {
+    const products = d.products || [];
+    const t = d.total || {};
+    const b = d.bilan || {};
+    const rows = [...products];
+    while (rows.length < 5) rows.push(null);
+    const bdh = { ...S.bd, fontWeight: 700 };
+    return (
+      <div style={S.page} id="docroot">
+        <Tools />
+        {c.logo && <div style={{ textAlign: 'center', marginBottom: 6 }}><img src={c.logo} alt="" style={{ height: 58, objectFit: 'contain' }} /></div>}
+        <div style={{ marginBottom: 14, lineHeight: 1.7 }}>
+          <div><b>Nom du GIE :</b> {c.name}</div>
+          <div><b>Nom de la présidente :</b> {c.contact_name || ''}</div>
+          <div><b>Contact :</b> {c.phone || ''}</div>
+          <div><b>Période de suivi :</b> {date(d.from)} au {date(d.to)}</div>
+        </div>
+        <h3 style={{ textAlign: 'center', textDecoration: 'underline', margin: '10px 0' }}>Tableau de suivi des productions et ventes</h3>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>
+            <th style={bdh}>Produits</th><th style={{ ...bdh, ...S.r }}>Quantité produite</th><th style={{ ...bdh, ...S.r }}>Coût de la production</th><th style={{ ...bdh, ...S.r }}>Ventes totales</th><th style={{ ...bdh, ...S.r }}>Bénéfices</th>
+          </tr></thead>
+          <tbody>
+            {rows.map((p, i) => (
+              <tr key={i}>
+                <td style={S.bd}>{p ? p.product : ' '}</td>
+                <td style={{ ...S.bd, ...S.r }}>{p ? `${num(Math.round(p.produced))} ${p.unit || ''}` : ''}</td>
+                <td style={{ ...S.bd, ...S.r }}>{p ? money(p.cost) : ''}</td>
+                <td style={{ ...S.bd, ...S.r }}>{p ? money(p.revenue) : ''}</td>
+                <td style={{ ...S.bd, ...S.r }}>{p ? money(p.profit) : ''}</td>
+              </tr>
+            ))}
+            <tr style={{ fontWeight: 800 }}>
+              <td style={S.bd}>Total</td>
+              <td style={{ ...S.bd, ...S.r }}>{num(Math.round(t.produced || 0))}</td>
+              <td style={{ ...S.bd, ...S.r }}>{money(t.cost)}</td>
+              <td style={{ ...S.bd, ...S.r }}>{money(t.revenue)}</td>
+              <td style={{ ...S.bd, ...S.r }}>{money(t.profit)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div style={{ marginTop: 14 }}><b>Observations :</b>
+          <div style={{ borderBottom: '1px solid #bbb', height: 20, margin: '10px 0' }} />
+          <div style={{ borderBottom: '1px solid #bbb', height: 20, margin: '10px 0' }} />
+        </div>
+        <h3 style={{ textAlign: 'center', textDecoration: 'underline', margin: '22px 0 12px' }}>BILAN BIMESTRIEL</h3>
+        <div style={{ lineHeight: 2, fontSize: 14 }}>
+          <div><b>Ventes :</b> {money(b.ventes)}</div>
+          <div><b>Dépenses :</b> {money(b.depenses)}</div>
+          <div><b>Bénéfices :</b> {money(b.benefices)}</div>
+          <div><b>Salaire :</b> {money(b.salaire)}</div>
+          <div><b>Amortissement :</b> ……………… FCFA</div>
+        </div>
       </div>
     );
   }
