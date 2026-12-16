@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
-import { api, report, money, num, date, setCurrency } from '../../../lib/client';
+import { api, report, money, num, date, setCurrency, LABELS } from '../../../lib/client';
 import { legalLabel } from '../../../lib/formalisation';
 
 const S = {
@@ -19,7 +19,7 @@ const S = {
 const MOIS = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 const moisLabel = (ym) => { const p = String(ym || '').split('-'); return (MOIS[+p[1]] || p[1]) + ' ' + p[0]; };
 
-const TITLES = { summary: 'Résumé du mois', prod_monthly: 'Bilan de production par mois' };
+const TITLES = { summary: 'Résumé du mois', prod_monthly: 'Bilan de production par mois', stock: 'État du stock', production: 'État de production' };
 
 export default function PrintReport() {
   const router = useRouter();
@@ -129,6 +129,80 @@ export default function PrintReport() {
               <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{money(T.revenue)}</td>
               <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{money(T.profit)}</td>
               <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{T.revenue ? Math.round((T.profit / T.revenue) * 100) + ' %' : '—'}</td>
+            </tr></tfoot>
+          </table>
+        )}
+      </div>
+    );
+  }
+
+  if (name === 'stock') {
+    const items = (d.items || []).filter((i) => i.type !== 'service');
+    const total = items.reduce((s, i) => s + (Number(i.value) || 0), 0);
+    return (
+      <div style={S.page}>
+        <Tools />
+        <Header />
+        {!items.length ? <div style={{ padding: 30, textAlign: 'center', color: '#85918a' }}>Aucun article en stock.</div> : (
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead><tr>
+              <th style={S.th}>Code</th><th style={S.th}>Article</th><th style={S.th}>Type</th><th style={{ ...S.th, ...S.r }}>En stock</th><th style={{ ...S.th, ...S.r }}>Coût unit.</th><th style={{ ...S.th, ...S.r }}>Valeur</th>
+            </tr></thead>
+            <tbody>{items.map((i) => (
+              <tr key={i.id}>
+                <td style={S.td}>{i.code || ''}</td>
+                <td style={S.td}><b>{i.name}</b></td>
+                <td style={S.td}>{(LABELS.item_type && LABELS.item_type[i.type]) || i.type}</td>
+                <td style={{ ...S.td, ...S.r }}>{num(i.stock)} {i.unit}</td>
+                <td style={{ ...S.td, ...S.r }}>{Number(i.cost_price) > 0 ? money(i.cost_price) : '—'}</td>
+                <td style={{ ...S.td, ...S.r }}>{money(i.value)}</td>
+              </tr>
+            ))}</tbody>
+            <tfoot><tr style={{ fontWeight: 800 }}>
+              <td style={{ ...S.td, borderTop: '2px solid #17221d' }} colSpan={5}>Valeur totale du stock</td>
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{money(total)}</td>
+            </tr></tfoot>
+          </table>
+        )}
+        <p style={{ color: '#85918a', fontSize: 11.5, marginTop: 16 }}>Valeur au coût moyen pondéré des lots en stock, au {date(new Date().toISOString().slice(0, 10))}.</p>
+      </div>
+    );
+  }
+
+  if (name === 'production') {
+    const orders = d.orders || [];
+    const sum = (k) => orders.reduce((s, o) => s + (Number(o[k]) || 0), 0);
+    return (
+      <div style={S.page}>
+        <Tools />
+        <Header />
+        {!orders.length ? <div style={{ padding: 30, textAlign: 'center', color: '#85918a' }}>Aucune production terminée sur cette période.</div> : (
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead><tr>
+              <th style={S.th}>Date</th><th style={S.th}>N°</th><th style={S.th}>Produit</th><th style={S.th}>Lot</th><th style={{ ...S.th, ...S.r }}>Produit</th><th style={{ ...S.th, ...S.r }}>Rebut</th><th style={{ ...S.th, ...S.r }}>Matières</th><th style={{ ...S.th, ...S.r }}>M.O.</th><th style={{ ...S.th, ...S.r }}>Frais</th><th style={{ ...S.th, ...S.r }}>Coût total</th><th style={{ ...S.th, ...S.r }}>Coût unit.</th>
+            </tr></thead>
+            <tbody>{orders.map((o, i) => (
+              <tr key={i}>
+                <td style={S.td}>{date(o.date)}</td>
+                <td style={S.td}>{o.number}</td>
+                <td style={S.td}><b>{o.product}</b></td>
+                <td style={S.td}>{o.lot_number || ''}</td>
+                <td style={{ ...S.td, ...S.r }}>{num(o.produced_qty)} {o.unit}</td>
+                <td style={{ ...S.td, ...S.r }}>{num(o.rejected_qty)}</td>
+                <td style={{ ...S.td, ...S.r }}>{money(o.material_cost)}</td>
+                <td style={{ ...S.td, ...S.r }}>{money(o.labor_cost)}</td>
+                <td style={{ ...S.td, ...S.r }}>{money(o.overhead_cost)}</td>
+                <td style={{ ...S.td, ...S.r, fontWeight: 700 }}>{money(o.total_cost)}</td>
+                <td style={{ ...S.td, ...S.r }}>{money(o.unit_cost)}</td>
+              </tr>
+            ))}</tbody>
+            <tfoot><tr style={{ fontWeight: 800 }}>
+              <td style={{ ...S.td, borderTop: '2px solid #17221d' }} colSpan={6}>Total ({orders.length} production(s))</td>
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{money(sum('material_cost'))}</td>
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{money(sum('labor_cost'))}</td>
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{money(sum('overhead_cost'))}</td>
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{money(sum('total_cost'))}</td>
+              <td style={{ ...S.td, borderTop: '2px solid #17221d' }} />
             </tr></tfoot>
           </table>
         )}

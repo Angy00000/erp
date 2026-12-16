@@ -103,6 +103,7 @@ function Orders() {
   const close = (reload) => (ok) => { setModal(null); if (ok) { refresh(); reload && reload(); } };
   return (
     <>
+      <div className="toolbar"><div className="grow" /><a className="btn" href={`/print/report/production?from=${today().slice(0, 4)}-01-01&to=${today()}`} target="_blank" rel="noreferrer">⎙ État / liste des productions</a></div>
       <Batches version={version} onQuick={() => setModal({ k: 'quick' })} onDetail={(id) => setModal({ k: 'detail', row: { id } })} onEdit={(id) => setModal({ k: 'edit', row: { id } })} />
       <h3 className="sec-title">📋 Productions planifiées <span className="muted small">— préparées à l'avance avec une recette, à démarrer puis terminer</span></h3>
       <CrudTable entity="production_orders" title="Production planifiée" csvName="productions-planifiees" newLabel="Planifier une production" params={{ status: 'planifie,en_cours' }}

@@ -121,6 +121,7 @@ function Items() {
           <button className="btn primary" onClick={() => setModal({ k: 'market', reload })}>🛒 Nouvel achat</button>
           <button className="btn" onClick={() => setModal({ k: 'in', reload })}>⬇ Entrée stock</button>
           <button className="btn" onClick={() => setModal({ k: 'out', reload })}>⬆ Sortie / perte</button>
+          {ACCESS.money && <a className="btn" href="/print/report/stock" target="_blank" rel="noreferrer">⎙ État du stock</a>}
         </>}
         columns={columns}
         defaults={{ type: type || 'pf', unit: type === 'mp' ? 'kg' : type === 'pf' ? 'bouteille' : 'pièce', active: true }}
