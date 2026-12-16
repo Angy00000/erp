@@ -72,7 +72,7 @@ export default handler(async (req, res, user) => {
   const id = req.query.id ? parseInt(req.query.id[0], 10) : null;
   const cfg = ENTITIES[entity];
   if (!cfg) fail('Ressource inconnue', 404);
-  const canWrite = can(user, cfg.module);
+  const canWrite = (cfg.writeModules || [cfg.module]).some((m) => can(user, m));
   const canRead = canWrite || (cfg.readModules || []).some((m) => can(user, m));
   if (!canRead) fail('Accès refusé pour votre rôle', 403);
   const cid = user.cid;

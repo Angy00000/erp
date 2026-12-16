@@ -5,6 +5,7 @@ import { MODULES, ROLES, can as canRole } from '../../lib/perms';
 import Dashboard, { Ic } from '../../components/modules/Dashboard';
 import Ventes from '../../components/modules/Ventes';
 import Caisse from '../../components/modules/Caisse';
+import Depenses from '../../components/modules/Depenses';
 import Stock from '../../components/modules/Stock';
 import Achats from '../../components/modules/Achats';
 import Production from '../../components/modules/Production';
@@ -19,11 +20,12 @@ import Formalisation from '../../components/modules/Formalisation';
 import { SearchPalette, Bell, Announcements, PasswordModal, useTheme, waLink, InstallApp, UpdateBanner, WhatsNew, GuardBell } from '../../components/Chrome';
 import { CHANGELOG } from '../../lib/changelog';
 
-const VIEWS = { dashboard: Dashboard, ventes: Ventes, caisse: Caisse, stock: Stock, achats: Achats, production: Production, qualite: Qualite, rh: RH, rapports: Rapports, admin: Admin, aide: Aide, imprimes: Imprimes, gardien: Gardien, formalisation: Formalisation };
+const VIEWS = { dashboard: Dashboard, ventes: Ventes, caisse: Caisse, depenses: Depenses, stock: Stock, achats: Achats, production: Production, qualite: Qualite, rh: RH, rapports: Rapports, admin: Admin, aide: Aide, imprimes: Imprimes, gardien: Gardien, formalisation: Formalisation };
 const SUBTITLES = {
   dashboard: 'Vue d\'ensemble de l\'activité en temps réel',
   ventes: 'Point de vente, factures, devis, commandes et clients',
   caisse: 'Comptes, encaissements, dépenses et journal de trésorerie',
+  depenses: 'Dépenses générales de l\'entreprise, hors production',
   stock: 'Articles, lots, niveaux de stock et mouvements',
   achats: 'Commandes fournisseurs, réceptions et paiements',
   production: 'Production rapide, ordres de fabrication, rentabilité et besoins matières',
