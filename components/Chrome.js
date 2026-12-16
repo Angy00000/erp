@@ -122,7 +122,11 @@ export function useTheme() {
 export function waLink(phone, text) {
   let num = String(phone || '').replace(/\D/g, '');
   if (num.length === 9) num = '221' + num;
-  return `https://wa.me/${num}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+  const t = text ? encodeURIComponent(text) : '';
+  // Sur ordinateur (pas d'appli WhatsApp), wa.me n'ouvre souvent rien : on vise WhatsApp Web quand on connaît le numéro.
+  const isDesktop = typeof navigator !== 'undefined' && !/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent || '');
+  if (num && isDesktop) return `https://web.whatsapp.com/send?phone=${num}${t ? `&text=${t}` : ''}`;
+  return `https://wa.me/${num}${t ? `?text=${t}` : ''}`;
 }
 
 // ---------- Installer l'application sur le téléphone / l'ordinateur ----------

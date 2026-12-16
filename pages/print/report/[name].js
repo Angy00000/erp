@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { api, report, money, num, date, setCurrency, LABELS } from '../../../lib/client';
 import { legalLabel } from '../../../lib/formalisation';
+import { waLink } from '../../../components/Chrome';
 
 const S = {
   page: { maxWidth: 820, margin: '0 auto', padding: '36px 40px', background: '#fff', minHeight: '100vh', fontSize: 13, color: '#17221d' },
@@ -63,7 +64,32 @@ export default function PrintReport() {
       </div>
     </div>
   );
-  const Tools = () => <div className="no-print" style={{ textAlign: 'right', marginBottom: 16 }}><button className="btn primary" onClick={() => window.print()}>Imprimer / enregistrer en PDF</button></div>;
+  let waText = '';
+  if (name === 'summary') {
+    const g = Number(d.profit) || 0;
+    waText = `${c.name} — Résumé du ${date(d.from)} au ${date(d.to)}\n`
+      + `Produit : ${num(Math.round(d.produced))}${d.liters > 0 ? ` (${num(Math.round(d.liters * 10) / 10)} L)` : ''}\n`
+      + `Vendu : ${money(d.revenue)}\nDépensé : ${money(d.spent)}\n${g >= 0 ? 'Gagné' : 'Perdu'} : ${money(Math.abs(g))}\n`
+      + `Valeur du stock : ${money(d.stock)}\nEn caisse : ${money(d.cash)}\nOn vous doit : ${money(d.receivable)}`;
+  } else if (name === 'prod_monthly') {
+    const ms = d.months || [];
+    const T = ms.reduce((a, m) => ({ count: a.count + m.count, cost: a.cost + m.cost, revenue: a.revenue + m.revenue, profit: a.profit + m.profit }), { count: 0, cost: 0, revenue: 0, profit: 0 });
+    waText = `${c.name} — Bilan de production du ${date(d.from)} au ${date(d.to)}\nProductions : ${num(T.count)}\nArgent utilisé : ${money(T.cost)}\nVentes : ${money(T.revenue)}\nBénéfice : ${money(T.profit)}`;
+  } else if (name === 'stock') {
+    const items = (d.items || []).filter((i) => i.type !== 'service');
+    const total = items.reduce((s, i) => s + (Number(i.value) || 0), 0);
+    waText = `${c.name} — État du stock au ${date(new Date().toISOString().slice(0, 10))}\nValeur totale : ${money(total)} (${items.length} article(s))`;
+  } else if (name === 'production') {
+    const orders = d.orders || [];
+    const tc = orders.reduce((s, o) => s + (Number(o.total_cost) || 0), 0);
+    waText = `${c.name} — État de production du ${date(d.from)} au ${date(d.to)}\n${orders.length} production(s) · coût total ${money(tc)}`;
+  }
+  const Tools = () => (
+    <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 16 }}>
+      {waText && <a className="btn" href={waLink(null, waText)} target="_blank" rel="noreferrer">Partager sur WhatsApp</a>}
+      <button className="btn primary" onClick={() => window.print()}>Imprimer / enregistrer en PDF</button>
+    </div>
+  );
   const Box = ({ k, v, s }) => <div style={S.card}><div style={S.k}>{k}</div><div style={S.v}>{v}</div>{s && <div style={S.s}>{s}</div>}</div>;
 
   if (name === 'summary') {
