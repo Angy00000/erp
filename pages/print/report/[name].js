@@ -1,0 +1,140 @@
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/router';
+import { api, report, money, num, date, setCurrency } from '../../../lib/client';
+import { legalLabel } from '../../../lib/formalisation';
+
+const S = {
+  page: { maxWidth: 820, margin: '0 auto', padding: '36px 40px', background: '#fff', minHeight: '100vh', fontSize: 13, color: '#17221d' },
+  head: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '3px solid #0f3d2e', paddingBottom: 16, marginBottom: 24, gap: 16 },
+  h: { fontSize: 22, fontWeight: 800, color: '#0f3d2e' },
+  th: { textAlign: 'left', padding: '9px 8px', borderBottom: '2px solid #17221d', fontSize: 11, textTransform: 'uppercase', letterSpacing: '.03em' },
+  td: { padding: '9px 8px', borderBottom: '1px solid #eee' },
+  r: { textAlign: 'right' },
+  card: { border: '1px solid #e4e2d9', borderRadius: 12, padding: '14px 16px' },
+  k: { fontSize: 11.5, color: '#85918a', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.03em' },
+  v: { fontSize: 22, fontWeight: 800, marginTop: 6 },
+  s: { fontSize: 12, color: '#85918a', marginTop: 4 },
+};
+
+const MOIS = ['', 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
+const moisLabel = (ym) => { const p = String(ym || '').split('-'); return (MOIS[+p[1]] || p[1]) + ' ' + p[0]; };
+
+const TITLES = { summary: 'Résumé du mois', prod_monthly: 'Bilan de production par mois' };
+
+export default function PrintReport() {
+  const router = useRouter();
+  const { name, from, to } = router.query;
+  const [state, setState] = useState({ loading: true });
+  useEffect(() => {
+    if (!name) return;
+    (async () => {
+      try {
+        const me = await api('auth/me');
+        setCurrency(me.company?.currency);
+        const data = await report(name, { from, to });
+        setState({ loading: false, company: me.company, data });
+      } catch (e) { setState({ loading: false, error: e.message }); }
+    })();
+  }, [name, from, to]);
+
+  if (state.loading) return <div style={S.page}>Chargement…</div>;
+  if (state.error) return <div style={S.page}>{state.error}</div>;
+  const c = state.company || {};
+  const d = state.data || {};
+  const Header = () => (
+    <div style={S.head}>
+      <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
+        {c.logo && <img src={c.logo} alt="" style={{ width: 70, height: 70, objectFit: 'contain' }} />}
+        <div>
+          <div style={S.h}>{c.name}</div>
+          {c.slogan && <div style={{ fontStyle: 'italic', color: '#4b5a52' }}>{c.slogan}</div>}
+          <div style={{ color: '#4b5a52', marginTop: 4, lineHeight: 1.5 }}>
+            {c.sector && <div>{c.sector}</div>}{c.address && <div>{c.address}</div>}
+            {(c.phone || c.email) && <div>{[c.phone, c.email].filter(Boolean).join(' · ')}</div>}
+            {(c.ninea || c.rccm) && <div>{[c.ninea && 'NINEA ' + c.ninea, c.rccm && 'RCCM ' + c.rccm].filter(Boolean).join(' · ')}</div>}
+            {c.legal_form && c.legal_form !== 'informel' && <div>{legalLabel(c.legal_form)}</div>}
+          </div>
+        </div>
+      </div>
+      <div style={{ textAlign: 'right' }}>
+        <div style={{ fontSize: 18, fontWeight: 800, textTransform: 'uppercase' }}>{TITLES[name] || 'Rapport'}</div>
+        {(d.from || d.to) && <div style={{ marginTop: 4 }}>{date(d.from)} au {date(d.to)}</div>}
+        <div style={{ color: '#85918a', fontSize: 11, marginTop: 2 }}>Édité le {date(new Date().toISOString().slice(0, 10))}</div>
+      </div>
+    </div>
+  );
+  const Tools = () => <div className="no-print" style={{ textAlign: 'right', marginBottom: 16 }}><button className="btn primary" onClick={() => window.print()}>Imprimer / enregistrer en PDF</button></div>;
+  const Box = ({ k, v, s }) => <div style={S.card}><div style={S.k}>{k}</div><div style={S.v}>{v}</div>{s && <div style={S.s}>{s}</div>}</div>;
+
+  if (name === 'summary') {
+    const gagne = Number(d.profit) || 0;
+    return (
+      <div style={S.page}>
+        <Tools />
+        <Header />
+        <p style={{ fontSize: 16, marginTop: 0 }}>{gagne >= 0
+          ? <>Sur cette période, le GIE a vendu pour <b>{money(d.revenue)}</b> et <b style={{ color: '#0f8a4f' }}>gagné {money(gagne)}</b>.</>
+          : <>Sur cette période, le GIE a vendu pour <b>{money(d.revenue)}</b> et <b style={{ color: '#d6342b' }}>perdu {money(-gagne)}</b>.</>}</p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginTop: 16 }}>
+          <Box k="Produit" v={num(Math.round(d.produced))} s={d.liters > 0 ? `${num(Math.round(d.liters * 10) / 10)} litres · ${num(d.orders)} production(s)` : `${num(d.orders)} production(s)`} />
+          <Box k="Vendu" v={money(d.revenue)} s="Argent entré par les ventes" />
+          <Box k="Dépensé" v={money(d.spent)} s="Matières, dépenses et salaires" />
+          <Box k="Gagné (bénéfice)" v={money(gagne)} s={gagne >= 0 ? 'Après les dépenses' : 'Les dépenses ont dépassé les ventes'} />
+          <Box k="Valeur du stock aujourd'hui" v={money(d.stock)} s="Matières, emballages, produits finis" />
+          <Box k="Argent en caisse" v={money(d.cash)} s="Tous les comptes" />
+          <Box k="On vous doit (clients)" v={money(d.receivable)} s="Pas encore payé" />
+          <Box k="Vous devez (fournisseurs)" v={money(d.payable)} s="À payer" />
+        </div>
+        <p style={{ color: '#85918a', fontSize: 11.5, marginTop: 18 }}>« Dépensé » = matières utilisées + dépenses + salaires payés. « Gagné » = vendu − dépensé.</p>
+      </div>
+    );
+  }
+
+  if (name === 'prod_monthly') {
+    const months = d.months || [];
+    const anyL = months.some((m) => m.liters > 0);
+    const T = months.reduce((a, m) => ({ count: a.count + m.count, produced_qty: a.produced_qty + m.produced_qty, liters: a.liters + m.liters, material_cost: a.material_cost + m.material_cost, expenses: a.expenses + m.expenses, cost: a.cost + m.cost, revenue: a.revenue + m.revenue, profit: a.profit + m.profit }), { count: 0, produced_qty: 0, liters: 0, material_cost: 0, expenses: 0, cost: 0, revenue: 0, profit: 0 });
+    return (
+      <div style={S.page}>
+        <Tools />
+        <Header />
+        {!months.length ? <div style={{ padding: 30, textAlign: 'center', color: '#85918a' }}>Aucune production terminée sur cette période.</div> : (
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead><tr>
+              <th style={S.th}>Mois</th><th style={{ ...S.th, ...S.r }}>Productions</th><th style={{ ...S.th, ...S.r }}>Quantité</th>{anyL && <th style={{ ...S.th, ...S.r }}>Litres</th>}
+              <th style={{ ...S.th, ...S.r }}>Matières</th><th style={{ ...S.th, ...S.r }}>Dépenses</th><th style={{ ...S.th, ...S.r }}>Coût total</th><th style={{ ...S.th, ...S.r }}>Ventes</th><th style={{ ...S.th, ...S.r }}>Bénéfice</th><th style={{ ...S.th, ...S.r }}>Rentab.</th>
+            </tr></thead>
+            <tbody>{months.map((m) => (
+              <tr key={m.month}>
+                <td style={S.td}><b>{moisLabel(m.month)}</b></td>
+                <td style={{ ...S.td, ...S.r }}>{num(m.count)}</td>
+                <td style={{ ...S.td, ...S.r }}>{num(Math.round(m.produced_qty))}</td>
+                {anyL && <td style={{ ...S.td, ...S.r }}>{m.liters > 0 ? num(Math.round(m.liters * 10) / 10) : '—'}</td>}
+                <td style={{ ...S.td, ...S.r }}>{money(m.material_cost)}</td>
+                <td style={{ ...S.td, ...S.r }}>{money(m.expenses)}</td>
+                <td style={{ ...S.td, ...S.r }}>{money(m.cost)}</td>
+                <td style={{ ...S.td, ...S.r }}>{money(m.revenue)}</td>
+                <td style={{ ...S.td, ...S.r, color: m.profit >= 0 ? '#0f8a4f' : '#d6342b', fontWeight: 700 }}>{money(m.profit)}</td>
+                <td style={{ ...S.td, ...S.r }}>{m.revenue ? Math.round((m.profit / m.revenue) * 100) + ' %' : '—'}</td>
+              </tr>
+            ))}</tbody>
+            <tfoot><tr style={{ fontWeight: 800 }}>
+              <td style={{ ...S.td, borderTop: '2px solid #17221d' }}>Total</td>
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{num(T.count)}</td>
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{num(Math.round(T.produced_qty))}</td>
+              {anyL && <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{T.liters > 0 ? num(Math.round(T.liters * 10) / 10) : ''}</td>}
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{money(T.material_cost)}</td>
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{money(T.expenses)}</td>
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{money(T.cost)}</td>
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{money(T.revenue)}</td>
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{money(T.profit)}</td>
+              <td style={{ ...S.td, ...S.r, borderTop: '2px solid #17221d' }}>{T.revenue ? Math.round((T.profit / T.revenue) * 100) + ' %' : '—'}</td>
+            </tr></tfoot>
+          </table>
+        )}
+      </div>
+    );
+  }
+
+  return <div style={S.page}>Rapport inconnu</div>;
+}

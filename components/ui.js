@@ -124,6 +124,46 @@ export function HBars({ data, valueKey = 'total', labelKey = 'name', fmt = money
   ));
 }
 
+// Courbe lisse (aire) pour les tendances : ventes par jour, bénéfice par mois…
+export function Area({ data, valueKey = 'total', labelKey = 'day', fmt = money, height = 180, tone = 'brand' }) {
+  if (!data || !data.length) return <div className="muted small">Aucune donnée</div>;
+  const vals = data.map((d) => Number(d[valueKey]) || 0);
+  const n = vals.length;
+  const W = 1000, H = 320, pad = 10;
+  const max = Math.max(1, ...vals), min = Math.min(0, ...vals);
+  const span = (max - min) || 1;
+  const X = (i) => (n === 1 ? W / 2 : pad + (i / (n - 1)) * (W - 2 * pad));
+  const Y = (v) => H - pad - ((v - min) / span) * (H - 2 * pad);
+  const pts = vals.map((v, i) => [X(i), Y(v)]);
+  let line = `M ${pts[0][0]},${pts[0][1]}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1x = p1[0] + (p2[0] - p0[0]) / 6, c1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const c2x = p2[0] - (p3[0] - p1[0]) / 6, c2y = p2[1] - (p3[1] - p1[1]) / 6;
+    line += ` C ${c1x},${c1y} ${c2x},${c2y} ${p2[0]},${p2[1]}`;
+  }
+  const area = `${line} L ${pts[n - 1][0]},${H - pad} L ${pts[0][0]},${H - pad} Z`;
+  const zeroY = Y(0);
+  const gid = 'ag_' + tone + '_' + n;
+  const labels = n <= 12 ? data.map((d) => d[labelKey]) : [data[0][labelKey], data[Math.floor(n / 2)][labelKey], data[n - 1][labelKey]];
+  const peak = vals.indexOf(Math.max(...vals));
+  return (
+    <div className={'area area-' + tone}>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" style={{ width: '100%', height }} role="img">
+        <defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--area-c)" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="var(--area-c)" stopOpacity="0.02" />
+        </linearGradient></defs>
+        {min < 0 && <line x1={pad} y1={zeroY} x2={W - pad} y2={zeroY} stroke="var(--line)" strokeWidth="1" vectorEffect="non-scaling-stroke" strokeDasharray="4 4" />}
+        <path d={area} fill={`url(#${gid})`} />
+        <path d={line} fill="none" stroke="var(--area-c)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
+        <circle cx={X(peak)} cy={Y(vals[peak])} r="3.5" fill="var(--area-c)" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <div className="area-x">{labels.map((l, i) => <span key={i}>{l}</span>)}</div>
+    </div>
+  );
+}
+
 // ---------- Field ----------
 export function Field({ f, value, onChange, data }) {
   const id = 'f_' + f.k;

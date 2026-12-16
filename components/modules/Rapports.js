@@ -1,6 +1,6 @@
 import { useState, Fragment } from 'react';
 import { report, money, num, date, monthStart, today, exportCSV, LABELS } from '../../lib/client';
-import { Tabs, useData, Stat, HBars, Bars } from '../ui';
+import { Tabs, useData, Stat, HBars, Bars, Area } from '../ui';
 
 const TAB_TITLES = { summary: 'Résumé du mois', pnl: 'Compte de résultat', sales: 'Rapport des ventes', byprod: 'Ventes par produit et format', stock: 'Valorisation du stock', prod: 'Production & coûts', prodmonth: 'Bilan de production par mois', cash: 'Trésorerie', bal: 'Créances & dettes', qual: 'Rapport qualité' };
 
@@ -74,6 +74,9 @@ function Summary({ range }) {
   const gagne = d.profit;
   return (
     <div>
+      <div className="row no-print" style={{ justifyContent: 'flex-end', marginBottom: 10 }}>
+        <a className="btn primary" href={`/print/report/summary?from=${range.from}&to=${range.to}`} target="_blank" rel="noreferrer">Aperçu / Imprimer</a>
+      </div>
       <div className="card card-pad">
         <h3 style={{ margin: 0 }}>Du {date(d.from)} au {date(d.to)}</h3>
         <p style={{ margin: '8px 0 0', fontSize: 16 }}>
@@ -145,7 +148,7 @@ function Sales({ range }) {
         <Stat k="Panier moyen" v={money(d.totals.count ? d.totals.total / d.totals.count : 0)} />
       </div>
       <div className="space" />
-      {d.by_day.length > 0 && <div className="card card-pad"><h3>Évolution</h3><Bars data={d.by_day.map((x) => ({ ...x, day: date(x.day) }))} /></div>}
+      {d.by_day.length > 0 && <div className="card card-pad"><h3>Évolution des ventes</h3><Area data={d.by_day.map((x) => ({ ...x, day: date(x.day) }))} /></div>}
       <div className="space" />
       <div className="grid g2">
         <Table title="Par produit" rows={d.by_item} cols={[['name', 'Produit'], ['qty', 'Qté', 'qty'], ['total', 'CA', 'money'], ['m', 'Marge', 'money', (r) => r.total - r.cost]]} />
@@ -225,6 +228,9 @@ function ProdMonthly({ range }) {
   const best = [...months].sort((a, b) => b.profit - a.profit)[0];
   return (
     <div>
+      <div className="row no-print" style={{ justifyContent: 'flex-end', marginBottom: 10 }}>
+        <a className="btn primary" href={`/print/report/prod_monthly?from=${range.from}&to=${range.to}`} target="_blank" rel="noreferrer">Aperçu / Imprimer</a>
+      </div>
       <div className="grid g4">
         <Stat accent k="Productions" v={num(T.count)} s={`sur ${months.length} mois`} />
         <Stat k="Argent utilisé" v={money(T.cost)} s={`matières ${money(T.material_cost)} + dépenses ${money(T.expenses)}`} />
@@ -263,7 +269,7 @@ function ProdMonthly({ range }) {
         {best && T.profit > 0 && <div className="muted small card-pad" style={{ paddingTop: 4 }}>Meilleur mois : <b>{moisLabel(best.month)}</b> avec {money(best.profit)} de bénéfice.</div>}
       </div>
       <div className="space" />
-      <div className="card card-pad no-print"><h3>Bénéfice par mois</h3><HBars data={months.map((m) => ({ name: moisLabel(m.month), total: m.profit }))} /></div>
+      <div className="card card-pad"><h3>Bénéfice par mois</h3><Area data={months.map((m) => ({ day: moisLabel(m.month), total: m.profit }))} tone="green" /></div>
     </div>
   );
 }
